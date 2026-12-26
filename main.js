@@ -1,487 +1,520 @@
+/* global L, topojson, PAISES, FRONTERAS, Juego */
 'use strict';
 
 (function () {
-  const URL_FRONTERAS = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json';
-  const ID_ANTARTIDA = '010';
-  const PIXEL_GLOBO = 0.22;
-  const CLAVE_VISTA = 'conexion-vista';
-  const VISTA_INICIAL = { centro: [20, 10], zoom: 2 };
-
-  const BASES = [
-    { id: 'ninguno', nombre: 'Sin fondo', crear: null },
-    {
-      id: 'relieve',
-      nombre: 'Relieve',
-      crear: () => L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        maxZoom: 17,
-        subdomains: 'abc',
-        attribution: '© OpenTopoMap (CC-BY-SA)',
-      }),
-    },
-    {
-      id: 'osm',
-      nombre: 'OpenStreetMap',
-      crear: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap',
-      }),
-    },
-  ];
-
-  const porCodigo = new Map(PAISES.map((p) => [p.codigo, p]));
-  const porNumerico = new Map(PAISES.map((p) => [p.numerico, p.codigo]));
-  const grafo = construirGrafo(PAISES.map((p) => p.codigo), FRONTERAS);
+  const URL_MUNDO = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json';
+  const URL_GLOBO = 'https://cdn.jsdelivr.net/npm/globe.gl@2/dist/globe.gl.min.js';
+  const CENTRO = [20, 10];
+  const PIXEL = 0.22;
+  const CLAVES = { modo: 'conexion-modo', vista: 'conexion-vista', base: 'conexion-base', ranking: 'conexion-ranking' };
+  const NOMBRE_MODO = { facil: 'Fácil', medio: 'Medio', dificil: 'Difícil' };
+  const BASES = {
+    relieve: { url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', opciones: { maxZoom: 17, subdomains: 'abc', attribution: '© OpenTopoMap' } },
+    osm: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opciones: { maxZoom: 19, attribution: '© OpenStreetMap' } }
+  };
+  const COLOR = {
+    normal: '#1f3a52',
+    origen: '#3cc0ca',
+    destino: '#d6ad55',
+    ruta: '#3fb950',
+    fallo: '#e5484d',
+    solucion: '#d6ad55'
+  };
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    cargando: $('cargando'),
-    abrirMenu: $('abrir-menu'),
-    cerrarMenu: $('cerrar-menu'),
-    menu: $('menu'),
-    formulario: $('formulario'),
-    buscador: $('buscador'),
-    banderaBusqueda: $('bandera-busqueda'),
-    sugerencias: $('sugerencias'),
-    mensaje: $('mensaje'),
-    origen: $('origen'),
+    carga: $('carga'),
+    actual: $('actual'),
     destino: $('destino'),
-    saltos: $('saltos'),
-    errores: $('errores'),
-    ruta: $('ruta'),
-    deshacer: $('deshacer'),
-    rendirse: $('rendirse'),
-    nueva: $('nueva'),
-    pantalla: $('pantalla'),
-    resumen: $('resumen'),
-    veredicto: $('veredicto'),
-    saltosJugador: $('saltos-jugador'),
-    saltosOptimos: $('saltos-optimos'),
-    rutaJugador: $('ruta-jugador'),
-    rutaOptima: $('ruta-optima'),
-    repetir: $('repetir'),
-    botonesBase: Array.from(document.querySelectorAll('[data-base]')),
-    botonesVista: Array.from(document.querySelectorAll('[data-vista]')),
+    buscador: $('buscador'),
+    bandera: $('bandera'),
+    sugerencias: $('sugerencias'),
+    puntos: $('puntos'),
+    contador: $('contador'),
+    mensaje: $('mensaje'),
+    mapa: $('mapa'),
+    globo: $('globo'),
     vistaBoton: $('vista-boton'),
     zoomMas: $('zoom-mas'),
     zoomMenos: $('zoom-menos'),
-    escala: $('escala'),
     norte: $('norte'),
+    escala: $('escala'),
+    menu: $('menu'),
+    abrirMenu: $('abrir-menu'),
+    cerrarMenu: $('cerrar-menu'),
+    modoTexto: $('modo-texto'),
+    bloqueBase: $('bloque-base'),
+    deshacer: $('deshacer'),
+    rendirse: $('rendirse'),
+    nueva: $('nueva'),
+    ranking: $('ranking'),
+    resultado: $('resultado'),
+    resTitulo: $('res-titulo'),
+    resRuta: $('res-ruta'),
+    resStats: $('res-stats'),
+    resMejor: $('res-mejor'),
+    resAhorro: $('res-ahorro'),
+    resSiguiente: $('res-siguiente'),
+    resCerrar: $('res-cerrar')
   };
 
-  let partida = null;
-  let coincidencias = [];
-  let indiceSeleccion = -1;
-  let visor = null;
-  let capaBase = null;
-  let globo = null;
-  let geografia = [];
-  let vista = 'plano';
-  const capasPorCodigo = new Map();
+  const NOMBRES = new Map(PAISES.map((p) => [p.codigo, p.nombre]));
+  const POR_NUMERICO = new Map(PAISES.map((p) => [p.numerico, p.codigo]));
+  const GRAFO = Juego.construirGrafo(PAISES.map((p) => p.codigo), FRONTERAS);
 
-  /* ---------- Presentación ---------- */
+  const estado = {
+    modo: 'facil',
+    base: 'relieve',
+    vista: 'plano',
+    partida: null,
+    features: [],
+    mapa: null,
+    geo: null,
+    capa: null,
+    globo: null,
+    lista: [],
+    indice: 0
+  };
+
+  /* ---------- utilidades ---------- */
 
   function nombre(codigo) {
-    return porCodigo.get(codigo).nombre;
+    return NOMBRES.get(codigo) || codigo;
   }
 
-  function codigoDeFeature(feature) {
-    return porNumerico.get(String(feature.id).padStart(3, '0'));
+  function bandera(codigo) {
+    return String.fromCodePoint(...[...codigo].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
   }
-
-  function banderaEmoji(codigo) {
-    return String.fromCodePoint(...[...codigo.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
-  }
-
-  function crearBandera(codigo) {
-    const span = document.createElement('span');
-    span.className = 'bandera';
-    span.setAttribute('aria-hidden', 'true');
-    span.textContent = banderaEmoji(codigo);
-    return span;
-  }
-
-  function crearChip(codigo) {
-    const li = document.createElement('li');
-    li.className = 'chip';
-    const texto = document.createElement('span');
-    texto.textContent = nombre(codigo);
-    li.append(crearBandera(codigo), texto);
-    return li;
-  }
-
-  function crearMarca(codigo) {
-    const div = document.createElement('div');
-    div.className = 'marca-pais';
-    const texto = document.createElement('span');
-    texto.textContent = nombre(codigo);
-    div.append(crearBandera(codigo), texto);
-    return div;
-  }
-
-  function mensaje(texto, tipo) {
-    el.mensaje.textContent = texto;
-    el.mensaje.className = tipo ? `mensaje ${tipo}` : 'mensaje';
-  }
-
-  function veredicto(llegado, jugador, optimo, errores) {
-    if (!llegado) {
-      return `No llegaste al destino. La ruta más corta tenía ${optimo} saltos.`;
-    }
-    if (jugador === optimo) {
-      const fallos = errores === 0
-        ? 'y sin fallos'
-        : `y ${errores} ${errores === 1 ? 'fallo' : 'fallos'}`;
-      return `¡Ruta óptima! Lo has hecho con el mínimo de ${optimo} saltos ${fallos}.`;
-    }
-    return `Llegaste con ${jugador} saltos. La ruta más corta tenía ${optimo}: ${jugador - optimo} más.`;
-  }
-
-  /* ---------- Mapa Leaflet ---------- */
-
-  function base(extra) {
-    return Object.assign(
-      { color: '#0b1722', weight: 0.5, dashArray: null, fillColor: '#2a4a66', fillOpacity: 0.8 },
-      extra
-    );
-  }
-
-  const ESTILO = {
-    normal: base({}),
-    fuera: base({ fillColor: '#1b3145', fillOpacity: 0.35 }),
-    origen: base({ fillColor: '#3cc0ca', fillOpacity: 0.95 }),
-    destino: base({ fillColor: '#d6ad55', fillOpacity: 0.95 }),
-    ruta: base({ fillColor: '#14808a', fillOpacity: 0.9 }),
-    fallo: base({ color: '#9fb0c0', weight: 0.6, fillColor: '#9fb0c0', fillOpacity: 0.22 }),
-    solucion: base({ color: '#d6ad55', weight: 1.6, dashArray: '4 3', fillColor: '#d6ad55', fillOpacity: 0.12 }),
-  };
-
-  function estiloDe(codigo) {
-    if (!codigo) return ESTILO.fuera;
-    if (!partida) return ESTILO.normal;
-    if (codigo === partida.origen) return ESTILO.origen;
-    if (codigo === partida.destino) return ESTILO.destino;
-    if (partida.ruta.includes(codigo)) return ESTILO.ruta;
-    if (partida.fallos.has(codigo)) return ESTILO.fallo;
-    if (partida.terminada && partida.solucion && partida.solucion.includes(codigo)) return ESTILO.solucion;
-    return ESTILO.normal;
-  }
-
-  function pintarMapa() {
-    capasPorCodigo.forEach((capa, codigo) => capa.setStyle(estiloDe(codigo)));
-  }
-
-  /* ---------- Globo 3D ---------- */
-
-  const GLOBO = {
-    normal: { cap: 'rgba(42, 74, 102, 0.9)', alt: 0.004 },
-    origen: { cap: 'rgba(60, 192, 202, 1)', alt: 0.02 },
-    destino: { cap: 'rgba(214, 173, 85, 1)', alt: 0.02 },
-    ruta: { cap: 'rgba(20, 128, 138, 1)', alt: 0.012 },
-    fallo: { cap: 'rgba(159, 176, 192, 0.25)', alt: 0.002 },
-    solucion: { cap: 'rgba(214, 173, 85, 0.25)', alt: 0.012 },
-    fuera: { cap: 'rgba(27, 49, 69, 0.5)', alt: 0.001 },
-  };
-
-  function estadoGlobo(codigo) {
-    if (!codigo) return 'fuera';
-    if (!partida) return 'normal';
-    if (codigo === partida.origen) return 'origen';
-    if (codigo === partida.destino) return 'destino';
-    if (partida.ruta.includes(codigo)) return 'ruta';
-    if (partida.fallos.has(codigo)) return 'fallo';
-    if (partida.terminada && partida.solucion && partida.solucion.includes(codigo)) return 'solucion';
-    return 'normal';
-  }
-
-  function pintarGlobo() {
-    if (!globo) return;
-    globo
-      .polygonCapColor((f) => GLOBO[estadoGlobo(codigoDeFeature(f))].cap)
-      .polygonAltitude((f) => GLOBO[estadoGlobo(codigoDeFeature(f))].alt);
-  }
-
-  function iniciarGlobo() {
-    if (globo) return true;
-    if (!window.Globe) return false;
-    globo = window.Globe()(document.getElementById('globo'))
-      .backgroundColor('rgba(0,0,0,0)')
-      .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-night.jpg')
-      .showAtmosphere(true)
-      .atmosphereColor('#3cc0ca')
-      .polygonSideColor(() => 'rgba(0,0,0,0)')
-      .polygonStrokeColor(() => '#0b1722')
-      .polygonsTransitionDuration(300)
-      .polygonsData(geografia)
-      .onPolygonClick((f) => {
-        const codigo = codigoDeFeature(f);
-        if (codigo) elegirDesdeMapa(codigo);
-      })
-      .width(window.innerWidth)
-      .height(window.innerHeight);
-    globo.controls().autoRotate = false;
-    // Render a baja resolución y escalado con píxeles visibles, como en el estilo de píxel de referencia.
-    globo.renderer().setPixelRatio(PIXEL_GLOBO);
-    pintarGlobo();
-    return true;
-  }
-
-  function fijarVista(nueva) {
-    if (nueva === 'globo' && !iniciarGlobo()) {
-      mensaje('El globo 3D no está disponible. Revisa la conexión.', 'aviso');
-      return;
-    }
-    vista = nueva;
-    const esGlobo = nueva === 'globo';
-    document.getElementById('mapa').hidden = esGlobo;
-    document.getElementById('globo').hidden = !esGlobo;
-    el.zoomMas.hidden = esGlobo;
-    el.zoomMenos.hidden = esGlobo;
-    el.escala.hidden = esGlobo;
-    el.vistaBoton.textContent = esGlobo ? '2D' : '3D';
-    el.vistaBoton.setAttribute('aria-label', esGlobo ? 'Cambiar a mapa 2D' : 'Cambiar a globo 3D');
-    try {
-      localStorage.setItem(CLAVE_VISTA, nueva);
-    } catch (e) {
-      /* Sin almacenamiento: la vista se recuerda solo durante la sesión */
-    }
-    if (esGlobo) {
-      globo.width(window.innerWidth).height(window.innerHeight);
-      pintarGlobo();
-    } else if (visor) {
-      visor.invalidateSize();
-    }
-    el.botonesVista.forEach((b) => {
-      const activa = b.dataset.vista === nueva;
-      b.classList.toggle('activo', activa);
-      b.setAttribute('aria-pressed', String(activa));
-    });
-  }
-
-  function fijarBase(id) {
-    if (capaBase) {
-      visor.removeLayer(capaBase);
-      capaBase = null;
-    }
-    const elegida = BASES.find((b) => b.id === id);
-    if (elegida && elegida.crear) {
-      capaBase = elegida.crear().addTo(visor);
-    }
-    el.botonesBase.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.base === id)));
-  }
-
-  function iniciarVisor() {
-    visor = L.map('mapa', {
-      zoomControl: false,
-      attributionControl: false,
-      minZoom: 2,
-      maxZoom: 8,
-      zoomSnap: 0.25,
-      zoomDelta: 0.5,
-      worldCopyJump: true,
-    }).setView(VISTA_INICIAL.centro, VISTA_INICIAL.zoom);
-
-    const escala = L.control.scale({ imperial: false, maxWidth: 110 });
-    escala._map = visor;
-    el.escala.appendChild(escala.onAdd(visor));
-
-    el.zoomMas.addEventListener('click', () => visor.zoomIn());
-    el.zoomMenos.addEventListener('click', () => visor.zoomOut());
-    el.norte.addEventListener('click', () => {
-      if (vista === 'globo' && globo) globo.pointOfView({ lat: 0, lng: 0, altitude: 2.4 }, 800);
-      else visor.setView(VISTA_INICIAL.centro, VISTA_INICIAL.zoom);
-    });
-    visor.on('zoomend', () => {
-      el.zoomMas.disabled = visor.getZoom() >= visor.getMaxZoom();
-      el.zoomMenos.disabled = visor.getZoom() <= visor.getMinZoom();
-    });
-
-    fijarBase('ninguno');
-    visor.fire('zoomend');
-  }
-
-  function dibujarPaises(topo) {
-    const coleccion = topojson.feature(topo, topo.objects.countries);
-    geografia = coleccion.features.filter((f) => String(f.id).padStart(3, '0') !== ID_ANTARTIDA);
-    if (globo) globo.polygonsData(geografia);
-    const capa = L.geoJSON(coleccion, {
-      filter: (feature) => String(feature.id).padStart(3, '0') !== ID_ANTARTIDA,
-      style: (feature) => estiloDe(codigoDeFeature(feature)),
-      onEachFeature: (feature, layer) => {
-        const codigo = codigoDeFeature(feature);
-        if (!codigo) return;
-        capasPorCodigo.set(codigo, layer);
-        layer.on('click', () => elegirDesdeMapa(codigo));
-      },
-    }).addTo(visor);
-
-    capa.bringToFront();
-    el.cargando.hidden = true;
-    pintarMapa();
-    pintarGlobo();
-  }
-
-  /* ---------- Buscador ---------- */
 
   function normalizar(texto) {
     return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
-  function buscar(texto) {
-    const consulta = normalizar(texto);
-    if (!consulta || !partida || partida.terminada) return [];
-    const usados = new Set(partida.ruta);
-    const empiezan = [];
-    const contienen = [];
-    for (const p of PAISES) {
-      if (usados.has(p.codigo)) continue;
-      const n = normalizar(p.nombre);
-      if (n.startsWith(consulta)) empiezan.push(p);
-      else if (n.includes(consulta)) contienen.push(p);
+  function leer(clave, valor) {
+    try {
+      return localStorage.getItem(clave) ?? valor;
+    } catch (e) {
+      return valor;
     }
-    return [...empiezan, ...contienen].slice(0, 8);
   }
 
-  function mostrarBandera(codigo) {
-    el.banderaBusqueda.replaceChildren();
-    if (!codigo) {
-      el.banderaBusqueda.hidden = true;
+  function guardar(clave, valor) {
+    try {
+      localStorage.setItem(clave, valor);
+    } catch (e) {
+      /* almacenamiento no disponible: el juego sigue funcionando */
+    }
+  }
+
+  function cargarScript(url) {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${url}"]`)) {
+        resolve();
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(url));
+      document.head.appendChild(s);
+    });
+  }
+
+  function plural(n, uno, varios) {
+    return `${n} ${n === 1 ? uno : varios}`;
+  }
+
+  function msg(texto, tipo) {
+    el.mensaje.textContent = texto;
+    el.mensaje.dataset.tipo = tipo || '';
+  }
+
+  /* ---------- estado visual de cada país ---------- */
+
+  function estadoDe(codigo) {
+    const p = estado.partida;
+    if (!p) return 'normal';
+    if (codigo === p.origen) return 'origen';
+    if (codigo === p.destino) return 'destino';
+    if (p.ruta.includes(codigo)) return 'ruta';
+    if (p.fallos.includes(codigo)) return 'fallo';
+    if (p.terminada && p.solucion.includes(codigo)) return 'solucion';
+    return 'normal';
+  }
+
+  function estiloMapa(codigo) {
+    const e = estadoDe(codigo);
+    if (e === 'normal') {
+      if (estado.modo === 'facil') {
+        return { fillColor: '#ffffff', fillOpacity: 0.05, color: '#ffffff', opacity: 0.45, weight: 0.6 };
+      }
+      if (estado.modo === 'dificil') {
+        return { fillColor: '#000000', fillOpacity: 0, color: '#000000', opacity: 0, weight: 0 };
+      }
+      return { fillColor: COLOR.normal, fillOpacity: 0.92, color: '#0b1722', opacity: 1, weight: 0.6 };
+    }
+    if (e === 'solucion') {
+      return { fillColor: COLOR.solucion, fillOpacity: 0.3, color: COLOR.solucion, opacity: 1, weight: 1.4, dashArray: '4 3' };
+    }
+    const visible = { fillColor: COLOR[e], fillOpacity: 0.92, color: '#0b1722', opacity: 1, weight: 0.8 };
+    if (e === 'origen' || e === 'destino') visible.weight = 1.4;
+    return visible;
+  }
+
+  function colorGlobo(codigo) {
+    const e = estadoDe(codigo);
+    if (e === 'normal') return estado.modo === 'dificil' ? 'rgba(0,0,0,0)' : 'rgba(31,58,82,0.95)';
+    if (e === 'solucion') return 'rgba(214,173,85,0.35)';
+    return COLOR[e];
+  }
+
+  function altitudGlobo(codigo) {
+    const e = estadoDe(codigo);
+    if (e === 'normal') return estado.modo === 'dificil' ? 0 : 0.006;
+    if (e === 'origen' || e === 'destino' || e === 'ruta') return 0.02;
+    return 0.012;
+  }
+
+  function refrescarColores() {
+    if (estado.geo) estado.geo.eachLayer((capa) => capa.setStyle(estiloMapa(capa.codigo)));
+    if (estado.globo) {
+      estado.globo.polygonCapColor((d) => colorGlobo(d.codigo));
+      estado.globo.polygonAltitude((d) => altitudGlobo(d.codigo));
+    }
+  }
+
+  /* ---------- mapa plano (Leaflet) ---------- */
+
+  function iniciarMapa() {
+    const mapa = L.map(el.mapa, {
+      zoomControl: false,
+      attributionControl: false,
+      minZoom: 2,
+      maxZoom: 8,
+      worldCopyJump: true
+    }).setView(CENTRO, 2);
+    estado.mapa = mapa;
+
+    estado.geo = L.geoJSON(estado.features, {
+      style: (f) => estiloMapa(f.codigo),
+      onEachFeature: (f, capa) => {
+        capa.codigo = f.codigo;
+        capa.on('click', () => elegirDesdeMapa(f.codigo));
+      }
+    }).addTo(mapa);
+
+    const escala = L.control.scale({ metric: true, imperial: false, maxWidth: 110 }).addTo(mapa);
+    el.escala.appendChild(escala.getContainer());
+
+    fijarBase(estado.base);
+  }
+
+  function fijarBase(base) {
+    estado.base = base;
+    guardar(CLAVES.base, base);
+    document.querySelectorAll('[data-base]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.base === base)));
+    if (!estado.mapa) return;
+    if (estado.capa) estado.mapa.removeLayer(estado.capa);
+    estado.capa = null;
+    if (estado.modo === 'facil') {
+      const { url, opciones } = BASES[base];
+      estado.capa = L.tileLayer(url, opciones).addTo(estado.mapa);
+    }
+  }
+
+  /* ---------- globo 3D (globe.gl, solo cuando se pide) ---------- */
+
+  function texturaOscura() {
+    const c = document.createElement('canvas');
+    c.width = 4;
+    c.height = 4;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f1e2d';
+    ctx.fillRect(0, 0, 4, 4);
+    return c.toDataURL();
+  }
+
+  async function asegurarGlobo() {
+    if (estado.globo) return estado.globo;
+    await cargarScript(URL_GLOBO);
+    const g = window.Globe()(el.globo)
+      .width(window.innerWidth)
+      .height(window.innerHeight)
+      .backgroundColor('rgba(0,0,0,0)')
+      .globeImageUrl(texturaOscura())
+      .showAtmosphere(true)
+      .atmosphereColor('#3cc0ca')
+      .atmosphereAltitude(0.12)
+      .polygonsData(estado.features)
+      .polygonCapColor((d) => colorGlobo(d.codigo))
+      .polygonSideColor(() => 'rgba(0,0,0,0)')
+      .polygonStrokeColor(() => '#0b1722')
+      .polygonAltitude((d) => altitudGlobo(d.codigo))
+      .polygonsTransitionDuration(0)
+      .onPolygonClick((d) => elegirDesdeMapa(d.codigo));
+    g.renderer().setPixelRatio(PIXEL);
+    g.pointOfView({ lat: CENTRO[0], lng: CENTRO[1], altitude: 2.2 }, 0);
+    estado.globo = g;
+    return g;
+  }
+
+  async function fijarVista(vista) {
+    estado.vista = vista;
+    guardar(CLAVES.vista, vista);
+    el.vistaBoton.textContent = vista === 'plano' ? '3D' : '2D';
+    if (vista === 'globo') {
+      el.mapa.hidden = true;
+      el.globo.hidden = false;
+      try {
+        await asegurarGlobo();
+      } catch (e) {
+        msg('No se pudo cargar el globo 3D. Revisa la conexión.', 'error');
+        fijarVista('plano');
+      }
+    } else {
+      el.globo.hidden = true;
+      el.mapa.hidden = false;
+      if (estado.mapa) estado.mapa.invalidateSize();
+    }
+  }
+
+  function zoom(sentido) {
+    if (estado.vista === 'globo' && estado.globo) {
+      const pov = estado.globo.pointOfView();
+      const altitud = Math.min(4, Math.max(0.3, pov.altitude * (sentido > 0 ? 0.7 : 1.4)));
+      estado.globo.pointOfView({ ...pov, altitude: altitud }, 300);
+    } else if (estado.mapa) {
+      if (sentido > 0) estado.mapa.zoomIn();
+      else estado.mapa.zoomOut();
+    }
+  }
+
+  function norte() {
+    if (estado.vista === 'globo' && estado.globo) {
+      estado.globo.pointOfView({ lat: 0, lng: 0, altitude: 2.2 }, 600);
+    } else if (estado.mapa) {
+      estado.mapa.setView(CENTRO, 2);
+    }
+  }
+
+  /* ---------- modos de juego ---------- */
+
+  function fijarModo(modo) {
+    estado.modo = modo;
+    guardar(CLAVES.modo, modo);
+    el.modoTexto.textContent = NOMBRE_MODO[modo];
+    document.querySelectorAll('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
+    el.bloqueBase.hidden = modo !== 'facil';
+    fijarBase(estado.base);
+    refrescarColores();
+  }
+
+  /* ---------- partida ---------- */
+
+  function nuevaPartida() {
+    const par = Juego.elegirPartida(GRAFO, Math.random, 3, 6, null);
+    if (!par) {
+      msg('No se pudo preparar una partida. Recarga la página.', 'error');
       return;
     }
-    el.banderaBusqueda.append(crearBandera(codigo));
-    el.banderaBusqueda.hidden = false;
-  }
-
-  function cerrarSugerencias() {
-    mostrarBandera(partida ? partida.actual : null);
-    coincidencias = [];
-    indiceSeleccion = -1;
-    el.sugerencias.replaceChildren();
-    el.sugerencias.hidden = true;
-    el.buscador.setAttribute('aria-expanded', 'false');
-    el.buscador.removeAttribute('aria-activedescendant');
-  }
-
-  function resaltarSugerencia() {
-    const items = el.sugerencias.children;
-    for (let i = 0; i < items.length; i++) {
-      const activa = i === indiceSeleccion;
-      items[i].classList.toggle('activa', activa);
-      items[i].setAttribute('aria-selected', String(activa));
-    }
-    if (indiceSeleccion >= 0) {
-      mostrarBandera(coincidencias[indiceSeleccion].codigo);
-      el.buscador.setAttribute('aria-activedescendant', `opcion-${coincidencias[indiceSeleccion].codigo}`);
-    } else {
-      el.buscador.removeAttribute('aria-activedescendant');
-    }
-  }
-
-  function mostrarSugerencias() {
-    coincidencias = buscar(el.buscador.value);
-    indiceSeleccion = coincidencias.length ? 0 : -1;
-
-    const items = coincidencias.map((p) => {
-      const li = document.createElement('li');
-      li.id = `opcion-${p.codigo}`;
-      li.className = 'opcion';
-      li.setAttribute('role', 'option');
-      const texto = document.createElement('span');
-      texto.textContent = p.nombre;
-      li.append(crearBandera(p.codigo), texto);
-      li.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        elegir(p.codigo);
-      });
-      return li;
-    });
-
-    el.sugerencias.replaceChildren(...items);
-    el.sugerencias.hidden = items.length === 0;
-    el.buscador.setAttribute('aria-expanded', String(items.length > 0));
-    resaltarSugerencia();
-  }
-
-  /* ---------- Jugada ---------- */
-
-  function actualizar() {
-    pintarMapa();
-    pintarGlobo();
-    mostrarBandera(partida.actual);
-    el.origen.replaceChildren(crearMarca(partida.origen));
-    el.destino.replaceChildren(crearMarca(partida.destino));
-    el.saltos.textContent = String(partida.saltosJugador);
-    el.errores.textContent = String(partida.errores);
-    el.ruta.replaceChildren(...partida.ruta.map(crearChip));
-    el.deshacer.disabled = partida.terminada || partida.ruta.length < 2;
-    el.rendirse.disabled = partida.terminada;
-    el.buscador.disabled = partida.terminada;
+    estado.partida = new Juego.Partida(GRAFO, par.origen, par.destino);
+    el.resultado.classList.remove('abierto');
+    el.resultado.hidden = true;
+    el.buscador.value = '';
+    cerrarSugerencias();
+    msg('');
+    refrescarColores();
+    actualizar();
   }
 
   function elegir(codigo) {
-    if (!partida || partida.terminada) return;
-    const anterior = partida.actual;
-    const resultado = partida.proponer(codigo);
+    const p = estado.partida;
+    if (!p || p.terminada) return;
+    const r = p.proponer(codigo);
     el.buscador.value = '';
     cerrarSugerencias();
-
-    switch (resultado.motivo) {
-      case 'ok':
-        mensaje(`${nombre(codigo)} conecta con ${nombre(anterior)}.`, 'ok');
-        break;
-      case 'final':
-        mensaje(`¡Has llegado a ${nombre(codigo)}!`, 'ok');
-        break;
-      case 'no-vecino':
-        mensaje(`${nombre(codigo)} no conecta con ${nombre(anterior)}.`, 'error');
-        break;
-      case 'repetido':
-        mensaje('Ese país ya está en tu ruta.', 'aviso');
-        break;
-      default:
-        break;
-    }
-
+    if (r === 'ok') msg(`¡Conecta! ${nombre(codigo)} está en tu ruta.`, 'ok');
+    else if (r === 'final') msg('¡Has llegado al destino!', 'ok');
+    else if (r === 'no-vecino') msg(`${nombre(codigo)} no conecta con ${nombre(p.actual)}.`, 'error');
+    else if (r === 'repetido') msg(`${nombre(codigo)} ya está en tu ruta.`, 'aviso');
+    refrescarColores();
     actualizar();
-    if (resultado.motivo === 'final') mostrarResumen();
+    if (r === 'final') mostrarResultado();
   }
 
   function elegirDesdeMapa(codigo) {
-    if (!partida || partida.terminada) return;
-    el.buscador.blur();
     elegir(codigo);
   }
 
-  function nuevaPartida() {
-    const par = elegirPartida(grafo);
-    if (!par) {
-      mensaje('No se pudo generar una partida. Recarga la página.', 'error');
-      return;
-    }
-    partida = new Partida(grafo, par.origen, par.destino);
-    el.resumen.hidden = true;
-    cerrarSugerencias();
-    mensaje(`Conecta ${nombre(par.origen)} con ${nombre(par.destino)}.`);
+  function deshacer() {
+    const p = estado.partida;
+    if (!p || !p.deshacer()) return;
+    msg('');
+    refrescarColores();
     actualizar();
   }
 
-  function mostrarResumen() {
-    el.veredicto.textContent = veredicto(
-      partida.haLlegado,
-      partida.saltosJugador,
-      partida.saltosOptimos,
-      partida.errores
-    );
-    el.saltosJugador.textContent = `${partida.saltosJugador} saltos`;
-    el.saltosOptimos.textContent = `${partida.saltosOptimos} saltos`;
-    el.rutaJugador.replaceChildren(...partida.ruta.map(crearChip));
-    el.rutaOptima.replaceChildren(...partida.solucion.map(crearChip));
-    el.resumen.hidden = false;
-    abrirMenu();
+  function rendirse() {
+    const p = estado.partida;
+    if (!p || p.terminada) return;
+    p.rendirse();
+    cerrarMenu();
+    refrescarColores();
+    actualizar();
+    mostrarResultado();
   }
 
-  /* ---------- Menú y pantalla completa ---------- */
+  function actualizar() {
+    const p = estado.partida;
+    if (!p) return;
+    el.actual.textContent = `${bandera(p.actual)} ${nombre(p.actual)}`;
+    el.destino.textContent = `${bandera(p.destino)} ${nombre(p.destino)}`;
+    const puntos = p.intentos.map((i) => {
+      const punto = document.createElement('span');
+      punto.className = i.ok ? 'punto ok' : 'punto fallo';
+      punto.title = nombre(i.codigo);
+      return punto;
+    });
+    if (p.terminada && !p.rendida) {
+      const final = document.createElement('span');
+      final.className = 'punto final';
+      puntos.push(final);
+    }
+    el.puntos.replaceChildren(...puntos);
+    el.contador.textContent = `${plural(p.ruta.length, 'país', 'países')} · ${plural(p.errores, 'fallo', 'fallos')}`;
+    el.deshacer.disabled = p.terminada || p.ruta.length < 2;
+    if (!el.mensaje.textContent && !p.terminada) {
+      msg(`Busca un vecino de ${nombre(p.actual)}.`);
+    }
+  }
+
+  /* ---------- buscador con banderas ---------- */
+
+  function buscar(texto) {
+    const q = normalizar(texto);
+    if (!q) return [];
+    const coinciden = PAISES.filter((p) => normalizar(p.nombre).includes(q));
+    coinciden.sort((a, b) => {
+      const ea = normalizar(a.nombre).startsWith(q) ? 0 : 1;
+      const eb = normalizar(b.nombre).startsWith(q) ? 0 : 1;
+      return ea - eb || a.nombre.localeCompare(b.nombre, 'es');
+    });
+    return coinciden.slice(0, 8);
+  }
+
+  function pintarSugerencias() {
+    const lista = buscar(el.buscador.value);
+    estado.lista = lista;
+    estado.indice = 0;
+    const p = estado.partida;
+    const items = lista.map((pais, i) => {
+      const li = document.createElement('li');
+      const boton = document.createElement('button');
+      boton.type = 'button';
+      boton.dataset.codigo = pais.codigo;
+      boton.setAttribute('role', 'option');
+      if (i === 0) boton.classList.add('activa');
+      const usado = p && (p.ruta.includes(pais.codigo) || p.fallos.includes(pais.codigo));
+      if (usado) boton.classList.add('usado');
+      const b = document.createElement('span');
+      b.className = 'bandera';
+      b.textContent = bandera(pais.codigo);
+      const n = document.createElement('span');
+      n.textContent = pais.nombre;
+      boton.append(b, n);
+      li.appendChild(boton);
+      return li;
+    });
+    el.sugerencias.replaceChildren(...items);
+    el.sugerencias.hidden = lista.length === 0;
+    el.bandera.textContent = lista[0] ? bandera(lista[0].codigo) : '🌍';
+  }
+
+  function cerrarSugerencias() {
+    el.sugerencias.hidden = true;
+    el.sugerencias.replaceChildren();
+    estado.lista = [];
+    el.bandera.textContent = '🌍';
+  }
+
+  function marcarActiva(indice) {
+    const botones = el.sugerencias.querySelectorAll('button');
+    botones.forEach((b, i) => b.classList.toggle('activa', i === indice));
+    estado.indice = indice;
+  }
+
+  /* ---------- resultado y ranking ---------- */
+
+  function cadena(codigos) {
+    return codigos.map((c) => `${bandera(c)} ${nombre(c)}`).join(' → ');
+  }
+
+  function leerRanking() {
+    try {
+      return JSON.parse(leer(CLAVES.ranking, '[]'));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function guardarRanking(p) {
+    const lista = leerRanking();
+    lista.push({
+      puntos: p.puntos,
+      origen: p.origen,
+      destino: p.destino,
+      pasos: p.ruta.length,
+      optimo: p.solucion.length,
+      fecha: Date.now()
+    });
+    lista.sort((a, b) => b.puntos - a.puntos || a.pasos - b.pasos || a.fecha - b.fecha);
+    guardar(CLAVES.ranking, JSON.stringify(lista.slice(0, 10)));
+  }
+
+  function pintarRanking() {
+    const lista = leerRanking();
+    if (!lista.length) {
+      const vacio = document.createElement('li');
+      vacio.className = 'vacio';
+      vacio.textContent = 'Aún no hay partidas completadas.';
+      el.ranking.replaceChildren(vacio);
+      return;
+    }
+    el.ranking.replaceChildren(
+      ...lista.map((r) => {
+        const li = document.createElement('li');
+        li.textContent = `${r.puntos} pts · ${cadena([r.origen, r.destino])} · ${plural(r.pasos, 'país', 'países')}`;
+        return li;
+      })
+    );
+  }
+
+  function mostrarResultado() {
+    const p = estado.partida;
+    if (!p) return;
+    const ganada = !p.rendida;
+    el.resTitulo.textContent = ganada ? '¡Ruta completada!' : 'Te has rendido';
+    el.resRuta.textContent = cadena([p.origen, p.destino]);
+    el.resStats.textContent = `${p.puntos} puntos · ${plural(p.ruta.length, 'país', 'países')} · óptimo ${p.solucion.length} · ${plural(p.errores, 'fallo', 'fallos')}`;
+    el.resMejor.textContent = `La mejor ruta era: ${cadena(p.solucion)}`;
+    if (!ganada) {
+      el.resAhorro.textContent = '';
+    } else if (p.ruta.length > p.solucion.length) {
+      const ahorro = p.ruta.length - p.solucion.length;
+      el.resAhorro.textContent = `Podrías haber ahorrado ${plural(ahorro, 'país', 'países')}.`;
+    } else {
+      el.resAhorro.textContent = '¡Has hecho la ruta óptima!';
+    }
+    if (ganada) guardarRanking(p);
+    cerrarMenu();
+    el.resultado.hidden = false;
+    el.resultado.classList.add('abierto');
+  }
+
+  /* ---------- menú ---------- */
 
   function abrirMenu() {
+    pintarRanking();
     el.menu.classList.add('abierto');
     el.menu.setAttribute('aria-hidden', 'false');
     el.abrirMenu.setAttribute('aria-expanded', 'true');
@@ -493,113 +526,109 @@
     el.abrirMenu.setAttribute('aria-expanded', 'false');
   }
 
-  function alternarPantallaCompleta() {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-      return;
-    }
-    document.documentElement.requestFullscreen().catch(() => {
-      mensaje('La pantalla completa no está disponible aquí.', 'aviso');
-    });
+  function cerrarResultado() {
+    el.resultado.classList.remove('abierto');
+    el.resultado.hidden = true;
   }
 
-  /* ---------- Eventos ---------- */
+  /* ---------- eventos ---------- */
 
-  el.buscador.addEventListener('input', mostrarSugerencias);
+  function enlazar() {
+    el.abrirMenu.addEventListener('click', abrirMenu);
+    el.cerrarMenu.addEventListener('click', cerrarMenu);
+    el.vistaBoton.addEventListener('click', () => fijarVista(estado.vista === 'plano' ? 'globo' : 'plano'));
+    el.zoomMas.addEventListener('click', () => zoom(1));
+    el.zoomMenos.addEventListener('click', () => zoom(-1));
+    el.norte.addEventListener('click', norte);
 
-  el.buscador.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (!coincidencias.length) return;
+    document.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => fijarModo(b.dataset.modo)));
+    document.querySelectorAll('[data-base]').forEach((b) => b.addEventListener('click', () => fijarBase(b.dataset.base)));
+
+    el.deshacer.addEventListener('click', () => {
+      deshacer();
+      cerrarMenu();
+    });
+    el.rendirse.addEventListener('click', rendirse);
+    el.nueva.addEventListener('click', () => {
+      nuevaPartida();
+      cerrarMenu();
+    });
+    el.resSiguiente.addEventListener('click', nuevaPartida);
+    el.resCerrar.addEventListener('click', cerrarResultado);
+
+    el.buscador.addEventListener('input', pintarSugerencias);
+    el.buscador.addEventListener('keydown', (e) => {
+      const n = estado.lista.length;
+      if (!n) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        marcarActiva((estado.indice + 1) % n);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        marcarActiva((estado.indice - 1 + n) % n);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        elegir(estado.lista[estado.indice].codigo);
+      }
+    });
+    el.buscador.addEventListener('blur', () => setTimeout(cerrarSugerencias, 150));
+
+    el.sugerencias.addEventListener('mousedown', (e) => {
+      const boton = e.target.closest('button[data-codigo]');
+      if (!boton) return;
       e.preventDefault();
-      const total = coincidencias.length;
-      const paso = e.key === 'ArrowDown' ? 1 : -1;
-      indiceSeleccion = (indiceSeleccion + paso + total) % total;
-      resaltarSugerencia();
-    } else if (e.key === 'Escape') {
-      cerrarSugerencias();
-    }
-  });
-
-  el.buscador.addEventListener('blur', cerrarSugerencias);
-
-  el.formulario.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const elegido = coincidencias[indiceSeleccion] || coincidencias[0];
-    if (elegido) {
-      elegir(elegido.codigo);
-    } else {
-      mensaje('Escribe el nombre de un país de la lista.', 'aviso');
-    }
-  });
-
-  el.deshacer.addEventListener('click', () => {
-    if (partida.deshacer()) {
-      mensaje('Último país retirado de la ruta.');
-      actualizar();
-    }
-  });
-
-  el.rendirse.addEventListener('click', () => {
-    partida.rendirse();
-    mensaje('Partida terminada. Aquí tienes la ruta más corta.', 'aviso');
-    actualizar();
-    mostrarResumen();
-  });
-
-  el.nueva.addEventListener('click', nuevaPartida);
-  el.repetir.addEventListener('click', nuevaPartida);
-  el.abrirMenu.addEventListener('click', () => {
-    if (el.menu.classList.contains('abierto')) cerrarMenu();
-    else abrirMenu();
-  });
-  el.cerrarMenu.addEventListener('click', cerrarMenu);
-  el.pantalla.addEventListener('click', alternarPantallaCompleta);
-
-  el.botonesBase.forEach((b) => {
-    b.addEventListener('click', () => fijarBase(b.dataset.base));
-  });
-
-  el.botonesVista.forEach((b) => {
-    b.addEventListener('click', () => fijarVista(b.dataset.vista));
-  });
-
-  el.vistaBoton.addEventListener('click', () => fijarVista(vista === 'globo' ? 'plano' : 'globo'));
-
-  window.addEventListener('resize', () => {
-    if (globo && vista === 'globo') globo.width(window.innerWidth).height(window.innerHeight);
-  });
-
-  document.addEventListener('fullscreenchange', () => {
-    el.pantalla.textContent = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
-    if (visor) visor.invalidateSize();
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (el.sugerencias.hidden === false) cerrarSugerencias();
-    else if (el.menu.classList.contains('abierto')) cerrarMenu();
-  });
-
-  /* ---------- Arranque ---------- */
-
-  iniciarVisor();
-  nuevaPartida();
-
-  let vistaGuardada = null;
-  try {
-    vistaGuardada = localStorage.getItem(CLAVE_VISTA);
-  } catch (e) {
-    vistaGuardada = null;
-  }
-  if (vistaGuardada === 'globo') fijarVista('globo');
-
-  fetch(URL_FRONTERAS)
-    .then((r) => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    })
-    .then(dibujarPaises)
-    .catch(() => {
-      el.cargando.textContent = 'No se pudo cargar el mapa. Puedes seguir jugando con el buscador.';
+      elegir(boton.dataset.codigo);
     });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        cerrarMenu();
+        cerrarResultado();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (estado.globo) {
+        estado.globo.width(window.innerWidth).height(window.innerHeight);
+      }
+      if (estado.mapa) estado.mapa.invalidateSize();
+    });
+  }
+
+  /* ---------- arranque ---------- */
+
+  async function cargarMundo() {
+    const respuesta = await fetch(URL_MUNDO);
+    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    const topo = await respuesta.json();
+    const paises = topojson.feature(topo, topo.objects.countries).features;
+    estado.features = paises
+      .filter((f) => String(f.id).padStart(3, '0') !== '010')
+      .map((f) => {
+        f.codigo = POR_NUMERICO.get(String(f.id).padStart(3, '0'));
+        return f;
+      })
+      .filter((f) => f.codigo);
+  }
+
+  async function iniciar() {
+    estado.modo = leer(CLAVES.modo, 'facil');
+    estado.base = leer(CLAVES.base, 'relieve');
+    el.modoTexto.textContent = NOMBRE_MODO[estado.modo] || 'Fácil';
+    enlazar();
+    nuevaPartida();
+
+    try {
+      await cargarMundo();
+      iniciarMapa();
+      fijarModo(estado.modo);
+      if (leer(CLAVES.vista, 'plano') === 'globo') await fijarVista('globo');
+    } catch (e) {
+      msg('No se pudo cargar el mapa. Puedes seguir jugando con el buscador.', 'error');
+    } finally {
+      el.carga.hidden = true;
+    }
+  }
+
+  iniciar();
 })();
