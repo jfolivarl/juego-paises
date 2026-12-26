@@ -6,11 +6,11 @@
   const URL_GLOBO = 'https://cdn.jsdelivr.net/npm/globe.gl@2/dist/globe.gl.min.js';
   const CENTRO = [20, 10];
   const PIXEL = 0.22;
-  const CLAVES = { modo: 'conexion-modo', vista: 'conexion-vista', base: 'conexion-base', ranking: 'conexion-ranking' };
-  const NOMBRE_MODO = { facil: 'Fácil', medio: 'Medio', dificil: 'Difícil' };
-  const BASES = {
-    relieve: { url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', opciones: { maxZoom: 17, subdomains: 'abc', attribution: '© OpenTopoMap' } },
-    osm: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opciones: { maxZoom: 19, attribution: '© OpenStreetMap' } }
+  const CLAVES = { modo: 'conexion-modo', vista: 'conexion-vista', ranking: 'conexion-ranking' };
+  const NOMBRE_MODO = { facil: 'Fácil', dificil: 'Difícil' };
+  const MAPA_OSCURO = {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+    opciones: { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }
   };
   const COLOR = {
     normal: '#1f3a52',
@@ -35,6 +35,7 @@
     mapa: $('mapa'),
     globo: $('globo'),
     vistaBoton: $('vista-boton'),
+    pantalla: $('pantalla'),
     zoomMas: $('zoom-mas'),
     zoomMenos: $('zoom-menos'),
     norte: $('norte'),
@@ -43,7 +44,6 @@
     abrirMenu: $('abrir-menu'),
     cerrarMenu: $('cerrar-menu'),
     modoTexto: $('modo-texto'),
-    bloqueBase: $('bloque-base'),
     deshacer: $('deshacer'),
     rendirse: $('rendirse'),
     nueva: $('nueva'),
@@ -64,7 +64,6 @@
 
   const estado = {
     modo: 'facil',
-    base: 'relieve',
     vista: 'plano',
     partida: null,
     features: [],
@@ -145,13 +144,10 @@
   function estiloMapa(codigo) {
     const e = estadoDe(codigo);
     if (e === 'normal') {
-      if (estado.modo === 'facil') {
-        return { fillColor: '#ffffff', fillOpacity: 0.05, color: '#ffffff', opacity: 0.45, weight: 0.6 };
-      }
       if (estado.modo === 'dificil') {
         return { fillColor: '#000000', fillOpacity: 0, color: '#000000', opacity: 0, weight: 0 };
       }
-      return { fillColor: COLOR.normal, fillOpacity: 0.92, color: '#0b1722', opacity: 1, weight: 0.6 };
+      return { fillColor: '#1f3a52', fillOpacity: 0.4, color: '#5b7a94', opacity: 0.9, weight: 0.6 };
     }
     if (e === 'solucion') {
       return { fillColor: COLOR.solucion, fillOpacity: 0.3, color: COLOR.solucion, opacity: 1, weight: 1.4, dashArray: '4 3' };
@@ -197,28 +193,25 @@
 
     estado.geo = L.geoJSON(estado.features, {
       style: (f) => estiloMapa(f.codigo),
+      interactive: false,
       onEachFeature: (f, capa) => {
         capa.codigo = f.codigo;
-        capa.on('click', () => elegirDesdeMapa(f.codigo));
       }
     }).addTo(mapa);
 
     const escala = L.control.scale({ metric: true, imperial: false, maxWidth: 110 }).addTo(mapa);
     el.escala.appendChild(escala.getContainer());
 
-    fijarBase(estado.base);
+    fijarCapaBase();
   }
 
-  function fijarBase(base) {
-    estado.base = base;
-    guardar(CLAVES.base, base);
-    document.querySelectorAll('[data-base]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.base === base)));
+  /* En modo fácil, debajo de los países va el mapa oscuro; en difícil, nada. */
+  function fijarCapaBase() {
     if (!estado.mapa) return;
     if (estado.capa) estado.mapa.removeLayer(estado.capa);
     estado.capa = null;
     if (estado.modo === 'facil') {
-      const { url, opciones } = BASES[base];
-      estado.capa = L.tileLayer(url, opciones).addTo(estado.mapa);
+      estado.capa = L.tileLayer(MAPA_OSCURO.url, MAPA_OSCURO.opciones).addTo(estado.mapa);
     }
   }
 
@@ -250,8 +243,7 @@
       .polygonSideColor(() => 'rgba(0,0,0,0)')
       .polygonStrokeColor(() => '#0b1722')
       .polygonAltitude((d) => altitudGlobo(d.codigo))
-      .polygonsTransitionDuration(0)
-      .onPolygonClick((d) => elegirDesdeMapa(d.codigo));
+      .polygonsTransitionDuration(0);
     g.renderer().setPixelRatio(PIXEL);
     g.pointOfView({ lat: CENTRO[0], lng: CENTRO[1], altitude: 2.2 }, 0);
     estado.globo = g;
@@ -304,8 +296,7 @@
     guardar(CLAVES.modo, modo);
     el.modoTexto.textContent = NOMBRE_MODO[modo];
     document.querySelectorAll('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
-    el.bloqueBase.hidden = modo !== 'facil';
-    fijarBase(estado.base);
+    fijarCapaBase();
     refrescarColores();
   }
 
@@ -340,10 +331,6 @@
     refrescarColores();
     actualizar();
     if (r === 'final') mostrarResultado();
-  }
-
-  function elegirDesdeMapa(codigo) {
-    elegir(codigo);
   }
 
   function deshacer() {
@@ -542,7 +529,6 @@
     el.norte.addEventListener('click', norte);
 
     document.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => fijarModo(b.dataset.modo)));
-    document.querySelectorAll('[data-base]').forEach((b) => b.addEventListener('click', () => fijarBase(b.dataset.base)));
 
     el.deshacer.addEventListener('click', () => {
       deshacer();
@@ -553,6 +539,7 @@
       nuevaPartida();
       cerrarMenu();
     });
+    el.pantalla.addEventListener('click', pantallaCompleta);
     el.resSiguiente.addEventListener('click', nuevaPartida);
     el.resCerrar.addEventListener('click', cerrarResultado);
 
@@ -597,6 +584,30 @@
 
   /* ---------- arranque ---------- */
 
+  /* Los anillos que cruzan el meridiano 180 (Rusia, Fiyi…) se desenrollan
+     para que no dibujen una franja a lo ancho del mapa. */
+  function desenrollar(anillo) {
+    let previo = anillo[0][0];
+    return anillo.map(([x, y], i) => {
+      let lon = x;
+      if (i > 0) {
+        while (lon - previo > 180) lon -= 360;
+        while (lon - previo < -180) lon += 360;
+      }
+      previo = lon;
+      return [lon, y];
+    });
+  }
+
+  function desenrollarGeometria(geometria) {
+    if (geometria.type === 'Polygon') {
+      geometria.coordinates = geometria.coordinates.map(desenrollar);
+    } else if (geometria.type === 'MultiPolygon') {
+      geometria.coordinates = geometria.coordinates.map((poligono) => poligono.map(desenrollar));
+    }
+    return geometria;
+  }
+
   async function cargarMundo() {
     const respuesta = await fetch(URL_MUNDO);
     if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
@@ -606,15 +617,32 @@
       .filter((f) => String(f.id).padStart(3, '0') !== '010')
       .map((f) => {
         f.codigo = POR_NUMERICO.get(String(f.id).padStart(3, '0'));
+        f.geometry = desenrollarGeometria(f.geometry);
         return f;
       })
       .filter((f) => f.codigo);
   }
 
+  /* ---------- pantalla completa ---------- */
+
+  function pantallaCompleta() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    if (document.documentElement.requestFullscreen && document.fullscreenEnabled) {
+      document.documentElement.requestFullscreen().catch(() => {
+        msg('Tu navegador no permite pantalla completa aquí.', 'aviso');
+      });
+    } else {
+      msg('En iPhone, añade la web a la pantalla de inicio para verla a pantalla completa.', 'aviso');
+    }
+    cerrarMenu();
+  }
+
   async function iniciar() {
-    estado.modo = leer(CLAVES.modo, 'facil');
-    estado.base = leer(CLAVES.base, 'relieve');
-    el.modoTexto.textContent = NOMBRE_MODO[estado.modo] || 'Fácil';
+    estado.modo = NOMBRE_MODO[leer(CLAVES.modo, 'facil')] ? leer(CLAVES.modo, 'facil') : 'facil';
+    el.modoTexto.textContent = NOMBRE_MODO[estado.modo];
     enlazar();
     nuevaPartida();
 

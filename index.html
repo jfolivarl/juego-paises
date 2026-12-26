@@ -33,6 +33,7 @@
       <symbol id="i-deshacer" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
       <symbol id="i-diana" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></symbol>
       <symbol id="i-nueva" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-expandir" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     </defs>
   </svg>
 
@@ -84,6 +85,9 @@
 
   <div class="controles">
     <div class="zoom">
+      <button id="pantalla" class="redondo" type="button" aria-label="Pantalla completa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-expandir"/></svg>
+      </button>
       <button id="vista-boton" class="redondo texto" type="button" aria-label="Cambiar entre mapa 2D y globo 3D">3D</button>
       <button id="zoom-mas" class="redondo" type="button" aria-label="Acercar">+</button>
       <button id="zoom-menos" class="redondo" type="button" aria-label="Alejar">−</button>
@@ -107,18 +111,9 @@
       <h2 class="titulo-seccion">Modo</h2>
       <div class="pills">
         <button class="pill" type="button" data-modo="facil" aria-pressed="true">Fácil</button>
-        <button class="pill" type="button" data-modo="medio" aria-pressed="false">Medio</button>
         <button class="pill" type="button" data-modo="dificil" aria-pressed="false">Difícil</button>
       </div>
-      <p class="ayuda">Fácil: mapa con relieve o calles. Medio: países sin nombre. Difícil: solo se ven los países de tu ruta.</p>
-    </section>
-
-    <section id="bloque-base" class="bloque" hidden>
-      <h2 class="titulo-seccion">Mapa base</h2>
-      <div class="pills">
-        <button class="pill" type="button" data-base="relieve" aria-pressed="true">Relieve</button>
-        <button class="pill" type="button" data-base="osm" aria-pressed="false">OpenStreetMap</button>
-      </div>
+      <p class="ayuda">Fácil: mapa oscuro con todos los países. Difícil: solo se ven los países de tu ruta.</p>
     </section>
 
     <section class="bloque">
