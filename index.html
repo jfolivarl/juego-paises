@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1e2d">
+  <title>Conexión de países · Juego de geografía</title>
+  <meta name="description" content="Adivina la ruta terrestre más corta entre dos países iluminados en el mapa.">
+  <link rel="canonical" href="https://jfolivarl.github.io/juego-paises/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Conexión de países">
+  <meta property="og:description" content="Adivina la ruta terrestre más corta entre dos países iluminados en el mapa.">
+  <meta property="og:url" content="https://jfolivarl.github.io/juego-paises/">
+  <meta property="og:image" content="https://jfolivarl.github.io/juego-paises/icon-512.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Conexión de países">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-deshacer" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-diana" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></symbol>
+      <symbol id="i-nueva" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></symbol>
+      <symbol id="i-expandir" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="cabecera">
+    <div class="marca">
+      <span class="marca-jo" aria-hidden="true">JO</span>
+      <h1>Conexión de países</h1>
+    </div>
+    <button type="button" class="pill activo" id="abrir-menu" aria-expanded="false" aria-controls="menu">Menú</button>
+  </header>
+
+  <section class="busqueda" aria-label="Siguiente país de la ruta">
+    <form id="formulario" autocomplete="off">
+      <label for="buscador" class="etiqueta">Siguiente país de la ruta</label>
+      <div class="entrada">
+        <span id="bandera-busqueda" class="bandera-caja" aria-hidden="true" hidden></span>
+       <input id="buscador" type="text" role="combobox" aria-expanded="false" aria-controls="sugerencias" aria-autocomplete="list" placeholder="Escribe un país">
+      </div>
+      <ul id="sugerencias" class="sugerencias" role="listbox" aria-label="Países que coinciden" hidden></ul>
+    </form>
+    <p id="mensaje" class="mensaje" aria-live="polite">Cargando partida…</p>
+  </section>
+
+  <main id="mapa" aria-label="Mapa del mundo"></main>
+  <div id="globo" aria-label="Globo terráqueo 3D" hidden></div>
+  <p id="cargando" class="cargando">Cargando mapa…</p>
+
+  <div class="mapa-controles">
+    <div class="zoom">
+      <button type="button" class="redondo texto" id="vista-boton" aria-label="Cambiar a globo 3D">3D</button>
+      <button type="button" class="redondo" id="zoom-mas" aria-label="Acercar">+</button>
+      <button type="button" class="redondo" id="zoom-menos" aria-label="Alejar">&minus;</button>
+    </div>
+    <div class="pie-mapa">
+      <button type="button" class="norte" id="norte" aria-label="Vista inicial con norte arriba">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="lleno" d="M12 2.5l4 9.5-4-2-4 2z"/><path d="M9.5 21.5v-6l5 6v-6"/></svg>
+      </button>
+      <div id="escala"></div>
+      <p class="creditos">Autor: <a href="https://github.com/jfolivarl" target="_blank" rel="noopener"><b>Juan Felipe Olivar Londoño</b></a></p>
+    </div>
+  </div>
+
+  <aside id="menu" class="menu" aria-label="Menú de la partida" aria-hidden="true">
+    <div class="menu-interior">
+      <div class="menu-cabecera">
+        <h2 class="titulo-seccion">Partida</h2>
+        <button type="button" class="pill" id="cerrar-menu">Cerrar</button>
+      </div>
+
+      <div class="extremos">
+        <div>
+          <span class="etiqueta">Origen</span>
+          <div id="origen"></div>
+        </div>
+        <div>
+          <span class="etiqueta">Destino</span>
+          <div id="destino"></div>
+        </div>
+      </div>
+
+      <div class="estadisticas">
+        <span>Saltos <strong id="saltos">0</strong></span>
+        <span>Fallos <strong id="errores">0</strong></span>
+      </div>
+
+      <section class="bloque">
+        <h3 class="etiqueta">Tu ruta</h3>
+        <ol id="ruta" class="ruta"></ol>
+      </section>
+
+      <div class="acciones">
+        <button type="button" class="pill pill-h" id="deshacer"><svg class="ic" aria-hidden="true"><use href="#i-deshacer"/></svg><span>Deshacer</span></button>
+        <button type="button" class="pill pill-h" id="rendirse"><svg class="ic" aria-hidden="true"><use href="#i-diana"/></svg><span>Ver solución</span></button>
+        <button type="button" class="pill activo" id="nueva"><svg class="ic" aria-hidden="true"><use href="#i-nueva"/></svg><span>Nueva partida</span></button>
+      </div>
+
+      <section class="bloque">
+        <h3 class="etiqueta">Vista</h3>
+        <div class="acciones">
+          <button type="button" class="pill activo" data-vista="plano" aria-pressed="true">Mapa plano</button>
+          <button type="button" class="pill" data-vista="globo" aria-pressed="false">Globo 3D</button>
+        </div>
+      </section>
+
+      <section class="bloque">
+        <h3 class="etiqueta">Mapa base</h3>
+        <div class="acciones">
+          <button type="button" class="pill" data-base="ninguno" aria-pressed="true">Sin fondo</button>
+          <button type="button" class="pill" data-base="relieve" aria-pressed="false">Relieve</button>
+          <button type="button" class="pill" data-base="osm" aria-pressed="false">OpenStreetMap</button>
+        </div>
+      </section>
+
+      <section class="bloque leyenda">
+        <h3 class="etiqueta">Leyenda</h3>
+        <p><span class="muestra origen"></span> Origen <span class="muestra destino"></span> Destino</p>
+        <p><span class="muestra ruta"></span> Tu ruta <span class="muestra fallo"></span> Fallo</p>
+        <p>Un salto es cruzar una frontera terrestre o un tramo corto de mar.</p>
+      </section>
+
+      <section id="resumen" class="resumen" aria-labelledby="titulo-resumen" hidden>
+        <h2 id="titulo-resumen" class="titulo-seccion">Resumen</h2>
+        <p id="veredicto" class="veredicto"></p>
+        <div class="comparativa">
+          <div class="tarjeta">
+            <h3>Tu ruta</h3>
+            <p id="saltos-jugador" class="cifra"></p>
+            <ol id="ruta-jugador" class="ruta"></ol>
+          </div>
+          <div class="tarjeta">
+            <h3>Ruta más corta</h3>
+            <p id="saltos-optimos" class="cifra"></p>
+            <ol id="ruta-optima" class="ruta"></ol>
+          </div>
+        </div>
+        <button type="button" class="pill activo" id="repetir">Jugar otra vez</button>
+      </section>
+
+      <div class="menu-pie">
+        <button type="button" class="pill pill-h" id="pantalla"><svg class="ic" aria-hidden="true"><use href="#i-expandir"/></svg><span>Pantalla completa</span></button>
+        <p class="pie-creditos">Mapas © OpenStreetMap y OpenTopoMap · Leaflet · Globo: globe.gl</p>
+      </div>
+    </div>
+  </aside>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/globe.gl@2/dist/globe.gl.min.js" defer></script>
+  <script src="countries.js" defer></script>
+  <script src="grafo.js" defer></script>
+  <script src="main.js" defer></script>
+</body>
+</html>
