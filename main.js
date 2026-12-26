@@ -35,6 +35,7 @@
     mapa: $('mapa'),
     globo: $('globo'),
     vistaBoton: $('vista-boton'),
+    pantalla: $('pantalla'),
     zoomMas: $('zoom-mas'),
     zoomMenos: $('zoom-menos'),
     norte: $('norte'),
@@ -197,9 +198,9 @@
 
     estado.geo = L.geoJSON(estado.features, {
       style: (f) => estiloMapa(f.codigo),
+      interactive: false,
       onEachFeature: (f, capa) => {
         capa.codigo = f.codigo;
-        capa.on('click', () => elegirDesdeMapa(f.codigo));
       }
     }).addTo(mapa);
 
@@ -250,8 +251,7 @@
       .polygonSideColor(() => 'rgba(0,0,0,0)')
       .polygonStrokeColor(() => '#0b1722')
       .polygonAltitude((d) => altitudGlobo(d.codigo))
-      .polygonsTransitionDuration(0)
-      .onPolygonClick((d) => elegirDesdeMapa(d.codigo));
+      .polygonsTransitionDuration(0);
     g.renderer().setPixelRatio(PIXEL);
     g.pointOfView({ lat: CENTRO[0], lng: CENTRO[1], altitude: 2.2 }, 0);
     estado.globo = g;
@@ -340,10 +340,6 @@
     refrescarColores();
     actualizar();
     if (r === 'final') mostrarResultado();
-  }
-
-  function elegirDesdeMapa(codigo) {
-    elegir(codigo);
   }
 
   function deshacer() {
@@ -553,6 +549,7 @@
       nuevaPartida();
       cerrarMenu();
     });
+    el.pantalla.addEventListener('click', pantallaCompleta);
     el.resSiguiente.addEventListener('click', nuevaPartida);
     el.resCerrar.addEventListener('click', cerrarResultado);
 
@@ -597,6 +594,30 @@
 
   /* ---------- arranque ---------- */
 
+  /* Los anillos que cruzan el meridiano 180 (Rusia, Fiyi…) se desenrollan
+     para que no dibujen una franja a lo ancho del mapa. */
+  function desenrollar(anillo) {
+    let previo = anillo[0][0];
+    return anillo.map(([x, y], i) => {
+      let lon = x;
+      if (i > 0) {
+        while (lon - previo > 180) lon -= 360;
+        while (lon - previo < -180) lon += 360;
+      }
+      previo = lon;
+      return [lon, y];
+    });
+  }
+
+  function desenrollarGeometria(geometria) {
+    if (geometria.type === 'Polygon') {
+      geometria.coordinates = geometria.coordinates.map(desenrollar);
+    } else if (geometria.type === 'MultiPolygon') {
+      geometria.coordinates = geometria.coordinates.map((poligono) => poligono.map(desenrollar));
+    }
+    return geometria;
+  }
+
   async function cargarMundo() {
     const respuesta = await fetch(URL_MUNDO);
     if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
@@ -606,9 +627,27 @@
       .filter((f) => String(f.id).padStart(3, '0') !== '010')
       .map((f) => {
         f.codigo = POR_NUMERICO.get(String(f.id).padStart(3, '0'));
+        f.geometry = desenrollarGeometria(f.geometry);
         return f;
       })
       .filter((f) => f.codigo);
+  }
+
+  /* ---------- pantalla completa ---------- */
+
+  function pantallaCompleta() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    if (document.documentElement.requestFullscreen && document.fullscreenEnabled) {
+      document.documentElement.requestFullscreen().catch(() => {
+        msg('Tu navegador no permite pantalla completa aquí.', 'aviso');
+      });
+    } else {
+      msg('En iPhone, añade la web a la pantalla de inicio para verla a pantalla completa.', 'aviso');
+    }
+    cerrarMenu();
   }
 
   async function iniciar() {
