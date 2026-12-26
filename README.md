@@ -1,46 +1,40 @@
 # Conexión de países
 
-Juego de geografía en el navegador. Se iluminan dos países en el mapa y hay que encontrar la ruta terrestre más corta entre ellos, país a país.
+Juego de geografía: se iluminan dos países y hay que encontrar la ruta terrestre más corta entre ellos, escribiendo un país vecino cada vez o tocándolo en el mapa.
+
+## Modos
+
+- **Fácil:** mapa con relieve o OpenStreetMap debajo, para ver el terreno y las calles.
+- **Medio:** mapa de países sin nombres.
+- **Difícil:** solo se ven los países de tu ruta, sin ningún otro país en el mapa.
 
 ## Cómo se juega
 
-1. Se muestran el país de origen y el de destino.
-2. Escribe en el buscador el siguiente país de la ruta, o pulsa directamente sobre el mapa.
-3. Cada país debe limitar con el último que has aceptado. Si no, aparece en gris transparente como fallo.
-4. Al llegar al destino se muestra el resumen: tu ruta frente a la ruta más corta, con el número de saltos (fronteras cruzadas) y los fallos.
+1. Escribe el nombre de un país vecino del que estás (el buscador muestra la bandera).
+2. Un punto verde significa que el país conecta; un punto rojo, que no conecta con el país actual.
+3. Llega al destino para ver el resumen: tu ruta, la mejor ruta posible y la puntuación.
 
-## Estructura del repositorio
+Puntuación: 1000 puntos, menos 80 por cada fallo, menos 60 por cada país de más respecto a la ruta óptima.
 
-Todos los archivos están en la raíz, sin subcarpetas.
+## Archivos
 
-| Archivo | Contenido |
-| --- | --- |
-| `index.html` | Estructura de la página, metaetiquetas y sprite de iconos |
-| `style.css` | Estilos (tema oscuro fijo, diseño adaptable) |
-| `main.js` | Interfaz: mapa, buscador, botones y resumen |
-| `grafo.js` | Lógica pura: grafo, ruta más corta y estado de la partida |
-| `countries.js` | Datos: países, banderas, identificadores del mapa y fronteras |
-| `manifest.webmanifest` | Instalación como aplicación |
-| `icon-192.png`, `icon-512.png`, `icon-512-maskable.png`, `apple-touch-icon.png` | Iconos |
+- `index.html`: estructura de la página.
+- `style.css`: estilos (paleta oscura, sin degradados).
+- `countries.js`: países (código, nombre, id numérico) y fronteras terrestres y cruces marítimos cortos.
+- `grafo.js`: lógica del juego (grafo, ruta más corta y partidas).
+- `main.js`: mapa Leaflet, globo 3D (se carga solo al pulsar 3D), buscador, modos y ranking.
+- `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`: icono y datos para instalarlo como app.
 
-## Cómo actualizar los datos
+## Datos y tecnologías
 
-- **Añadir un país:** añadir una entrada en `PAISES` (código ISO 3166-1 alfa-2, nombre, id numérico ISO 3166-1).
-- **Añadir o quitar una frontera:** editar el par en `FRONTERAS`. Las fronteras se usan en ambos sentidos.
-- **Territorios de ultramar:** se tratan como su país. Por ejemplo, la Guayana Francesa cuenta como Francia, y por eso Brasil conecta con Francia.
-- **Túnel del Canal:** se incluye como frontera Francia–Reino Unido.
-- **Islas:** están incluidas. Se conectan por cruces marítimos cortos (sección `Cruces marítimos` de `FRONTERAS`). Cada cruce cuenta como un salto.
+- Fronteras: [world-atlas](https://github.com/topojson/world-atlas) (110 m), con [topojson-client](https://github.com/topojson/topojson-client).
+- Mapa: [Leaflet](https://leafletjs.com/).
+- Globo 3D: [globe.gl](https://globe.gl/).
+- Mapas base: [OpenTopoMap](https://opentopomap.org/) y [OpenStreetMap](https://www.openstreetmap.org/copyright).
 
-## Datos externos
+## Actualizar
 
-- Mapa: Leaflet 1.9.4 desde cdnjs, con `topojson-client` desde jsDelivr y datos `world-atlas` (50 m).
-- Mapas base: Sin fondo, Relieve (OpenTopoMap, CC-BY-SA) y OpenStreetMap.
-- Banderas: flagcdn.com.
+- Para cambiar países o fronteras, edita `countries.js`.
+- El ranking se guarda en el propio navegador (localStorage).
 
-Sin conexión no carga el mapa, pero el buscador y la partida siguen funcionando.
-
-## Controles
-
-- Cuadro de búsqueda arriba: escribe el país y pulsa Enter o un resultado. También puedes pulsar un país del mapa.
-- Menú (arriba a la derecha): ruta, saltos, fallos, deshacer, ver solución, mapa base y pantalla completa.
-- Botones redondos + y − a la derecha; abajo a la izquierda, el botón N (vista inicial), la escala y el autor en la misma línea.
+Autor: Juan Felipe Olivar Londoño
