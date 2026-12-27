@@ -23,7 +23,14 @@
     opciones: { maxZoom: 19, attribution: '© OpenStreetMap', className: 'capa-oscura' }
   };
   const CENTRO = [20, 10];
-  const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking' };
+  const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking', victorias: 'conexion-victorias' };
+  /* Etapas: cada una dura tres rutas ganadas. Empieza por Europa y acaba con todo el mundo. */
+  const ETAPAS = [
+    { nombre: 'Europa', paises: () => REGIONES.europa, min: 2, max: 3 },
+    { nombre: 'América', paises: () => REGIONES.america, min: 2, max: 4 },
+    { nombre: 'Asia y África', paises: () => [...REGIONES.asia, ...REGIONES.africa], min: 2, max: 4 },
+    { nombre: 'Todo el mundo', paises: () => null, min: 3, max: 5 }
+  ];
   const NOMBRE_CORTO = { facil: 'Fácil', dificil: 'Difícil' };
   const COLOR = {
     origen: '#3cc0ca',
@@ -45,6 +52,7 @@
     puntos: $('puntos'),
     contador: $('contador'),
     mensaje: $('mensaje'),
+    etapa: $('etapa'),
     mapa: $('mapa'),
     estadoMapa: $('estado-mapa'),
     estadoMapaTexto: $('estado-mapa-texto'),
@@ -325,12 +333,33 @@
 
   /* ---------- partida ---------- */
 
+  function etapaActual() {
+    const victorias = Number(leer(CLAVES.victorias, '0')) || 0;
+    const indice = Math.min(ETAPAS.length - 1, Math.floor(victorias / 3));
+    return { ...ETAPAS[indice], numero: indice + 1 };
+  }
+
+  /* Un par de países dentro de la región de la etapa; si no hay, sin límite de región. */
+  function elegirParEnEtapa(etapa) {
+    const region = etapa.paises();
+    if (region) {
+      const conjunto = new Set(region);
+      const sub = new Map();
+      conjunto.forEach((c) => sub.set(c, new Set([...GRAFO.get(c)].filter((v) => conjunto.has(v)))));
+      const par = Juego.elegirPartida(sub, Math.random, etapa.min, etapa.max, null);
+      if (par) return par;
+    }
+    return Juego.elegirPartida(GRAFO, Math.random, etapa.min, etapa.max, null);
+  }
+
   function nuevaPartida() {
-    const par = Juego.elegirPartida(GRAFO, Math.random, 3, 6, null);
+    const etapa = etapaActual();
+    const par = elegirParEnEtapa(etapa);
     if (!par) {
       msg('No se pudo preparar una partida. Recarga la página.', 'error');
       return;
     }
+    el.etapa.textContent = `Etapa ${etapa.numero} · ${etapa.nombre}`;
     estado.partida = new Juego.Partida(GRAFO, par.origen, par.destino);
     el.resultado.classList.remove('abierto');
     el.resultado.hidden = true;
@@ -544,6 +573,7 @@
       el.resAhorro.textContent = '¡Has hecho la ruta óptima!';
     }
     if (ganada) {
+      guardar(CLAVES.victorias, String((Number(leer(CLAVES.victorias, '0')) || 0) + 1));
       guardarRanking(p);
       celebrar(p.ruta);
     }
