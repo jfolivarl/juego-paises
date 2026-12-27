@@ -612,7 +612,7 @@
         msg('Tu navegador no permite pantalla completa aquí.', 'aviso');
       });
     } else {
-      msg('En iPhone, añade la web a la pantalla de inicio para verla a pantalla completa.', 'aviso');
+      msg('Pantalla completa: Compartir › Añadir a pantalla de inicio.', 'aviso');
     }
   }
 
