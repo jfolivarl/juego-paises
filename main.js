@@ -17,10 +17,10 @@
     'https://unpkg.com/world-atlas@2/countries-110m.json',
     'https://raw.githubusercontent.com/topojson/world-atlas/master/countries-110m.json'
   ];
-  /* OpenStreetMap con el color invertido en CSS (clase capa-oscura): no necesita clave. */
+  /* Base gris oscura de Esri: sin nombres de lugares y sin clave. */
   const MAPA_OSCURO = {
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    opciones: { maxZoom: 19, attribution: '© OpenStreetMap', className: 'capa-oscura' }
+    url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    opciones: { maxZoom: 16, attribution: 'Tiles © Esri' }
   };
   const CENTRO = [20, 10];
   const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking', victorias: 'conexion-victorias' };

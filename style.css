@@ -553,16 +553,19 @@ main {
 
 .menu {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  top: 64px;
+  right: 12px;
+  bottom: 12px;
   z-index: 1500;
-  width: min(340px, 92vw);
-  padding: 16px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 0 16px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
-  border-left: 1px solid var(--line);
-  transform: translateX(100%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  transform: translateX(calc(100% + 24px));
   transition: transform 0.25s ease;
   visibility: hidden;
 }
@@ -579,6 +582,11 @@ main {
 }
 
 .menu-cabecera {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 0 10px;
+  background: var(--surface);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -809,10 +817,6 @@ body.silueta #mapa {
 }
 
 /* ---------- mapa base oscuro (OpenStreetMap invertido) ---------- */
-.capa-oscura {
-  filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(0.95);
-}
-
 /* Sin sombra de texto de Leaflet, que duplicaba la escala */
 .escala .leaflet-control-scale-line {
   text-shadow: none;
