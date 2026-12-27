@@ -746,3 +746,64 @@ main {
 [hidden] {
   display: none;
 }
+
+/* ---------- silueta (modo difícil) ---------- */
+body.silueta #mapa {
+  background: #0b1d2f;
+}
+
+/* ---------- base alineada: flecha norte, escala y autor a la misma altura ---------- */
+.pie-mapa {
+  min-height: 32px;
+}
+
+.norte {
+  width: 26px;
+  height: 26px;
+}
+
+.escala .leaflet-control-scale-line {
+  height: 20px;
+  line-height: 16px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+}
+
+.creditos {
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+
+/* ---------- confeti y banderas al ganar ---------- */
+.confeti {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pieza {
+  position: absolute;
+  top: -16px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: caer linear forwards;
+}
+
+.bandera-volando {
+  position: absolute;
+  top: -40px;
+  font-size: 28px;
+  line-height: 1;
+  animation: caer linear forwards;
+}
+
+@keyframes caer {
+  to {
+    transform: translateY(110vh) rotate(540deg);
+  }
+}

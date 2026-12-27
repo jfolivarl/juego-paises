@@ -2,24 +2,34 @@
 'use strict';
 
 (function () {
-  const URL_MUNDO = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json';
-  const URL_GLOBO = 'https://cdn.jsdelivr.net/npm/globe.gl@2/dist/globe.gl.min.js';
-  const CENTRO = [20, 10];
-  const PIXEL = 0.22;
-  const CLAVES = { modo: 'conexion-modo', vista: 'conexion-vista', base: 'conexion-base', ranking: 'conexion-ranking' };
-  const NOMBRE_MODO = { facil: 'Fácil', medio: 'Medio', dificil: 'Difícil' };
-  const BASES = {
-    relieve: { url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', opciones: { maxZoom: 17, subdomains: 'abc', attribution: '© OpenTopoMap' } },
-    osm: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opciones: { maxZoom: 19, attribution: '© OpenStreetMap' } }
+  /* Varias fuentes por si una CDN no responde en algún dispositivo o red. */
+  const FUENTES_LEAFLET = [
+    'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js',
+    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+  ];
+  const FUENTES_TOPOJSON = [
+    'https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js',
+    'https://unpkg.com/topojson-client@3/dist/topojson-client.min.js'
+  ];
+  const FUENTES_MUNDO = [
+    'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
+    'https://unpkg.com/world-atlas@2/countries-110m.json'
+  ];
+  const MAPA_OSCURO = {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+    opciones: { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }
   };
+  const CENTRO = [20, 10];
+  const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking' };
+  const NOMBRE_CORTO = { facil: 'Fácil', dificil: 'Difícil' };
   const COLOR = {
-    normal: '#1f3a52',
     origen: '#3cc0ca',
     destino: '#d6ad55',
     ruta: '#3fb950',
     fallo: '#e5484d',
     solucion: '#d6ad55'
   };
+  const COLORES_CONFETI = ['#3cc0ca', '#d6ad55', '#3fb950', '#e5484d', '#e8eef4', '#14808a'];
 
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -33,8 +43,6 @@
     contador: $('contador'),
     mensaje: $('mensaje'),
     mapa: $('mapa'),
-    globo: $('globo'),
-    vistaBoton: $('vista-boton'),
     pantalla: $('pantalla'),
     zoomMas: $('zoom-mas'),
     zoomMenos: $('zoom-menos'),
@@ -44,7 +52,7 @@
     abrirMenu: $('abrir-menu'),
     cerrarMenu: $('cerrar-menu'),
     modoTexto: $('modo-texto'),
-    bloqueBase: $('bloque-base'),
+    reintentar: $('reintentar'),
     deshacer: $('deshacer'),
     rendirse: $('rendirse'),
     nueva: $('nueva'),
@@ -65,14 +73,11 @@
 
   const estado = {
     modo: 'facil',
-    base: 'relieve',
-    vista: 'plano',
     partida: null,
     features: [],
     mapa: null,
     geo: null,
     capa: null,
-    globo: null,
     lista: [],
     indice: 0
   };
@@ -91,6 +96,10 @@
     return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
+  function plural(n, uno, varios) {
+    return `${n} ${n === 1 ? uno : varios}`;
+  }
+
   function leer(clave, valor) {
     try {
       return localStorage.getItem(clave) ?? valor;
@@ -103,26 +112,8 @@
     try {
       localStorage.setItem(clave, valor);
     } catch (e) {
-      /* almacenamiento no disponible: el juego sigue funcionando */
+      /* sin almacenamiento el juego sigue funcionando */
     }
-  }
-
-  function cargarScript(url) {
-    return new Promise((resolve, reject) => {
-      if (document.querySelector(`script[src="${url}"]`)) {
-        resolve();
-        return;
-      }
-      const s = document.createElement('script');
-      s.src = url;
-      s.onload = resolve;
-      s.onerror = () => reject(new Error(url));
-      document.head.appendChild(s);
-    });
-  }
-
-  function plural(n, uno, varios) {
-    return `${n} ${n === 1 ? uno : varios}`;
   }
 
   function msg(texto, tipo) {
@@ -130,7 +121,109 @@
     el.mensaje.dataset.tipo = tipo || '';
   }
 
-  /* ---------- estado visual de cada país ---------- */
+  /* ---------- carga de librerías y datos con respaldo ---------- */
+
+  function cargarScript(url) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      const limite = setTimeout(() => {
+        s.remove();
+        reject(new Error(`tiempo agotado: ${url}`));
+      }, 12000);
+      s.src = url;
+      s.onload = () => {
+        clearTimeout(limite);
+        resolve();
+      };
+      s.onerror = () => {
+        clearTimeout(limite);
+        s.remove();
+        reject(new Error(url));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function primeroDisponible(urls, cargar) {
+    let ultimo = new Error('sin fuentes');
+    for (const url of urls) {
+      try {
+        return await cargar(url);
+      } catch (e) {
+        ultimo = e;
+      }
+    }
+    throw ultimo;
+  }
+
+  async function descargarMundo() {
+    return primeroDisponible(FUENTES_MUNDO, async (url) => {
+      const control = new AbortController();
+      const limite = setTimeout(() => control.abort(), 12000);
+      try {
+        const respuesta = await fetch(url, { signal: control.signal });
+        if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+        return await respuesta.json();
+      } finally {
+        clearTimeout(limite);
+      }
+    });
+  }
+
+  /* Los anillos que cruzan el meridiano 180 (Rusia, Fiyi…) se desenrollan
+     para que no dibujen una franja a lo ancho del mapa. */
+  function desenrollar(anillo) {
+    let previo = anillo[0][0];
+    return anillo.map(([x, y], i) => {
+      let lon = x;
+      if (i > 0) {
+        while (lon - previo > 180) lon -= 360;
+        while (lon - previo < -180) lon += 360;
+      }
+      previo = lon;
+      return [lon, y];
+    });
+  }
+
+  function desenrollarGeometria(geometria) {
+    if (geometria.type === 'Polygon') {
+      geometria.coordinates = geometria.coordinates.map(desenrollar);
+    } else if (geometria.type === 'MultiPolygon') {
+      geometria.coordinates = geometria.coordinates.map((poligono) => poligono.map(desenrollar));
+    }
+    return geometria;
+  }
+
+  function prepararPaises(topo) {
+    return topojson
+      .feature(topo, topo.objects.countries)
+      .features.filter((f) => String(f.id).padStart(3, '0') !== '010')
+      .map((f) => {
+        f.codigo = POR_NUMERICO.get(String(f.id).padStart(3, '0'));
+        f.geometry = desenrollarGeometria(f.geometry);
+        return f;
+      })
+      .filter((f) => f.codigo);
+  }
+
+  async function cargarMapa() {
+    el.reintentar.hidden = true;
+    try {
+      await primeroDisponible(FUENTES_LEAFLET, cargarScript);
+      await primeroDisponible(FUENTES_TOPOJSON, cargarScript);
+      const topo = await descargarMundo();
+      estado.features = prepararPaises(topo);
+      iniciarMapa();
+      msg(estado.partida ? mensajeActual() : '');
+    } catch (e) {
+      msg('No se pudo cargar el mapa. Revisa la conexión y pulsa Reintentar en el menú.', 'error');
+      el.reintentar.hidden = false;
+    } finally {
+      el.carga.hidden = true;
+    }
+  }
+
+  /* ---------- estilo de los países ---------- */
 
   function estadoDe(codigo) {
     const p = estado.partida;
@@ -145,14 +238,11 @@
 
   function estiloMapa(codigo) {
     const e = estadoDe(codigo);
+    const conMapaBase = estado.modo === 'facil';
     if (e === 'normal') {
-      if (estado.modo === 'facil') {
-        return { fillColor: '#ffffff', fillOpacity: 0.05, color: '#ffffff', opacity: 0.45, weight: 0.6 };
-      }
-      if (estado.modo === 'dificil') {
-        return { fillColor: '#000000', fillOpacity: 0, color: '#000000', opacity: 0, weight: 0 };
-      }
-      return { fillColor: COLOR.normal, fillOpacity: 0.92, color: '#0b1722', opacity: 1, weight: 0.6 };
+      return conMapaBase
+        ? { fillColor: '#1f3a52', fillOpacity: 0.35, color: '#6d8ba3', opacity: 0.9, weight: 0.6 }
+        : { fillColor: '#1d3a57', fillOpacity: 1, color: '#3a6185', opacity: 1, weight: 0.8 };
     }
     if (e === 'solucion') {
       return { fillColor: COLOR.solucion, fillOpacity: 0.3, color: COLOR.solucion, opacity: 1, weight: 1.4, dashArray: '4 3' };
@@ -162,29 +252,11 @@
     return visible;
   }
 
-  function colorGlobo(codigo) {
-    const e = estadoDe(codigo);
-    if (e === 'normal') return estado.modo === 'dificil' ? 'rgba(0,0,0,0)' : 'rgba(31,58,82,0.95)';
-    if (e === 'solucion') return 'rgba(214,173,85,0.35)';
-    return COLOR[e];
-  }
-
-  function altitudGlobo(codigo) {
-    const e = estadoDe(codigo);
-    if (e === 'normal') return estado.modo === 'dificil' ? 0 : 0.006;
-    if (e === 'origen' || e === 'destino' || e === 'ruta') return 0.02;
-    return 0.012;
-  }
-
   function refrescarColores() {
     if (estado.geo) estado.geo.eachLayer((capa) => capa.setStyle(estiloMapa(capa.codigo)));
-    if (estado.globo) {
-      estado.globo.polygonCapColor((d) => colorGlobo(d.codigo));
-      estado.globo.polygonAltitude((d) => altitudGlobo(d.codigo));
-    }
   }
 
-  /* ---------- mapa plano (Leaflet) ---------- */
+  /* ---------- mapa ---------- */
 
   function iniciarMapa() {
     const mapa = L.map(el.mapa, {
@@ -192,7 +264,8 @@
       attributionControl: false,
       minZoom: 2,
       maxZoom: 8,
-      worldCopyJump: true
+      worldCopyJump: true,
+      preferCanvas: true
     }).setView(CENTRO, 2);
     estado.mapa = mapa;
 
@@ -205,108 +278,39 @@
     }).addTo(mapa);
 
     const escala = L.control.scale({ metric: true, imperial: false, maxWidth: 110 }).addTo(mapa);
-    el.escala.appendChild(escala.getContainer());
+    el.escala.replaceChildren(escala.getContainer());
 
-    fijarBase(estado.base);
+    fijarCapaBase();
   }
 
-  function fijarBase(base) {
-    estado.base = base;
-    guardar(CLAVES.base, base);
-    document.querySelectorAll('[data-base]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.base === base)));
+  /* El mapa base oscuro solo se ve en el modo fácil. */
+  function fijarCapaBase() {
     if (!estado.mapa) return;
     if (estado.capa) estado.mapa.removeLayer(estado.capa);
     estado.capa = null;
     if (estado.modo === 'facil') {
-      const { url, opciones } = BASES[base];
-      estado.capa = L.tileLayer(url, opciones).addTo(estado.mapa);
+      estado.capa = L.tileLayer(MAPA_OSCURO.url, MAPA_OSCURO.opciones).addTo(estado.mapa);
     }
   }
-
-  /* ---------- globo 3D (globe.gl, solo cuando se pide) ---------- */
-
-  function texturaOscura() {
-    const c = document.createElement('canvas');
-    c.width = 4;
-    c.height = 4;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#0f1e2d';
-    ctx.fillRect(0, 0, 4, 4);
-    return c.toDataURL();
-  }
-
-  async function asegurarGlobo() {
-    if (estado.globo) return estado.globo;
-    await cargarScript(URL_GLOBO);
-    const g = window.Globe()(el.globo)
-      .width(window.innerWidth)
-      .height(window.innerHeight)
-      .backgroundColor('rgba(0,0,0,0)')
-      .globeImageUrl(texturaOscura())
-      .showAtmosphere(true)
-      .atmosphereColor('#3cc0ca')
-      .atmosphereAltitude(0.12)
-      .polygonsData(estado.features)
-      .polygonCapColor((d) => colorGlobo(d.codigo))
-      .polygonSideColor(() => 'rgba(0,0,0,0)')
-      .polygonStrokeColor(() => '#0b1722')
-      .polygonAltitude((d) => altitudGlobo(d.codigo))
-      .polygonsTransitionDuration(0);
-    g.renderer().setPixelRatio(PIXEL);
-    g.pointOfView({ lat: CENTRO[0], lng: CENTRO[1], altitude: 2.2 }, 0);
-    estado.globo = g;
-    return g;
-  }
-
-  async function fijarVista(vista) {
-    estado.vista = vista;
-    guardar(CLAVES.vista, vista);
-    el.vistaBoton.textContent = vista === 'plano' ? '3D' : '2D';
-    if (vista === 'globo') {
-      el.mapa.hidden = true;
-      el.globo.hidden = false;
-      try {
-        await asegurarGlobo();
-      } catch (e) {
-        msg('No se pudo cargar el globo 3D. Revisa la conexión.', 'error');
-        fijarVista('plano');
-      }
-    } else {
-      el.globo.hidden = true;
-      el.mapa.hidden = false;
-      if (estado.mapa) estado.mapa.invalidateSize();
-    }
-  }
-
-  function zoom(sentido) {
-    if (estado.vista === 'globo' && estado.globo) {
-      const pov = estado.globo.pointOfView();
-      const altitud = Math.min(4, Math.max(0.3, pov.altitude * (sentido > 0 ? 0.7 : 1.4)));
-      estado.globo.pointOfView({ ...pov, altitude: altitud }, 300);
-    } else if (estado.mapa) {
-      if (sentido > 0) estado.mapa.zoomIn();
-      else estado.mapa.zoomOut();
-    }
-  }
-
-  function norte() {
-    if (estado.vista === 'globo' && estado.globo) {
-      estado.globo.pointOfView({ lat: 0, lng: 0, altitude: 2.2 }, 600);
-    } else if (estado.mapa) {
-      estado.mapa.setView(CENTRO, 2);
-    }
-  }
-
-  /* ---------- modos de juego ---------- */
 
   function fijarModo(modo) {
     estado.modo = modo;
     guardar(CLAVES.modo, modo);
-    el.modoTexto.textContent = NOMBRE_MODO[modo];
+    el.modoTexto.textContent = NOMBRE_CORTO[modo];
+    document.body.classList.toggle('silueta', modo === 'dificil');
     document.querySelectorAll('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === modo)));
-    el.bloqueBase.hidden = modo !== 'facil';
-    fijarBase(estado.base);
+    fijarCapaBase();
     refrescarColores();
+  }
+
+  function zoom(sentido) {
+    if (!estado.mapa) return;
+    if (sentido > 0) estado.mapa.zoomIn();
+    else estado.mapa.zoomOut();
+  }
+
+  function centrar() {
+    if (estado.mapa) estado.mapa.setView(CENTRO, 2);
   }
 
   /* ---------- partida ---------- */
@@ -322,9 +326,14 @@
     el.resultado.hidden = true;
     el.buscador.value = '';
     cerrarSugerencias();
-    msg('');
+    msg(mensajeActual());
     refrescarColores();
     actualizar();
+  }
+
+  function mensajeActual() {
+    const p = estado.partida;
+    return p && !p.terminada ? `Busca un vecino de ${nombre(p.actual)}.` : '';
   }
 
   function elegir(codigo) {
@@ -345,7 +354,7 @@
   function deshacer() {
     const p = estado.partida;
     if (!p || !p.deshacer()) return;
-    msg('');
+    msg(mensajeActual());
     refrescarColores();
     actualizar();
   }
@@ -379,9 +388,6 @@
     el.puntos.replaceChildren(...puntos);
     el.contador.textContent = `${plural(p.ruta.length, 'país', 'países')} · ${plural(p.errores, 'fallo', 'fallos')}`;
     el.deshacer.disabled = p.terminada || p.ruta.length < 2;
-    if (!el.mensaje.textContent && !p.terminada) {
-      msg(`Busca un vecino de ${nombre(p.actual)}.`);
-    }
   }
 
   /* ---------- buscador con banderas ---------- */
@@ -389,13 +395,13 @@
   function buscar(texto) {
     const q = normalizar(texto);
     if (!q) return [];
-    const coinciden = PAISES.filter((p) => normalizar(p.nombre).includes(q));
-    coinciden.sort((a, b) => {
-      const ea = normalizar(a.nombre).startsWith(q) ? 0 : 1;
-      const eb = normalizar(b.nombre).startsWith(q) ? 0 : 1;
-      return ea - eb || a.nombre.localeCompare(b.nombre, 'es');
-    });
-    return coinciden.slice(0, 8);
+    return PAISES.filter((p) => normalizar(p.nombre).includes(q))
+      .sort((a, b) => {
+        const ea = normalizar(a.nombre).startsWith(q) ? 0 : 1;
+        const eb = normalizar(b.nombre).startsWith(q) ? 0 : 1;
+        return ea - eb || a.nombre.localeCompare(b.nombre, 'es');
+      })
+      .slice(0, 8);
   }
 
   function pintarSugerencias() {
@@ -410,8 +416,7 @@
       boton.dataset.codigo = pais.codigo;
       boton.setAttribute('role', 'option');
       if (i === 0) boton.classList.add('activa');
-      const usado = p && (p.ruta.includes(pais.codigo) || p.fallos.includes(pais.codigo));
-      if (usado) boton.classList.add('usado');
+      if (p && (p.ruta.includes(pais.codigo) || p.fallos.includes(pais.codigo))) boton.classList.add('usado');
       const b = document.createElement('span');
       b.className = 'bandera';
       b.textContent = bandera(pais.codigo);
@@ -434,12 +439,11 @@
   }
 
   function marcarActiva(indice) {
-    const botones = el.sugerencias.querySelectorAll('button');
-    botones.forEach((b, i) => b.classList.toggle('activa', i === indice));
+    el.sugerencias.querySelectorAll('button').forEach((b, i) => b.classList.toggle('activa', i === indice));
     estado.indice = indice;
   }
 
-  /* ---------- resultado y ranking ---------- */
+  /* ---------- resultado, confeti y ranking ---------- */
 
   function cadena(codigos) {
     return codigos.map((c) => `${bandera(c)} ${nombre(c)}`).join(' → ');
@@ -485,6 +489,34 @@
     );
   }
 
+  /* Confeti y banderas de la ruta que cae sobre la pantalla al ganar. */
+  function celebrar(codigosRuta) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const capa = document.createElement('div');
+    capa.className = 'confeti';
+    capa.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 90; i++) {
+      const pieza = document.createElement('span');
+      pieza.className = 'pieza';
+      pieza.style.left = `${Math.random() * 100}%`;
+      pieza.style.background = COLORES_CONFETI[i % COLORES_CONFETI.length];
+      pieza.style.animationDelay = `${Math.random() * 0.8}s`;
+      pieza.style.animationDuration = `${2.4 + Math.random() * 1.8}s`;
+      capa.appendChild(pieza);
+    }
+    codigosRuta.forEach((codigo, i) => {
+      const bandera_ = document.createElement('span');
+      bandera_.className = 'bandera-volando';
+      bandera_.textContent = bandera(codigo);
+      bandera_.style.left = `${5 + ((i * 37) % 88)}%`;
+      bandera_.style.animationDelay = `${0.2 + i * 0.12}s`;
+      bandera_.style.animationDuration = `${3 + (i % 3) * 0.5}s`;
+      capa.appendChild(bandera_);
+    });
+    document.body.appendChild(capa);
+    setTimeout(() => capa.remove(), 5200);
+  }
+
   function mostrarResultado() {
     const p = estado.partida;
     if (!p) return;
@@ -501,13 +533,21 @@
     } else {
       el.resAhorro.textContent = '¡Has hecho la ruta óptima!';
     }
-    if (ganada) guardarRanking(p);
+    if (ganada) {
+      guardarRanking(p);
+      celebrar(p.ruta);
+    }
     cerrarMenu();
     el.resultado.hidden = false;
     el.resultado.classList.add('abierto');
   }
 
-  /* ---------- menú ---------- */
+  function cerrarResultado() {
+    el.resultado.classList.remove('abierto');
+    el.resultado.hidden = true;
+  }
+
+  /* ---------- menú y pantalla completa ---------- */
 
   function abrirMenu() {
     pintarRanking();
@@ -522,9 +562,18 @@
     el.abrirMenu.setAttribute('aria-expanded', 'false');
   }
 
-  function cerrarResultado() {
-    el.resultado.classList.remove('abierto');
-    el.resultado.hidden = true;
+  function pantallaCompleta() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    if (document.documentElement.requestFullscreen && document.fullscreenEnabled) {
+      document.documentElement.requestFullscreen().catch(() => {
+        msg('Tu navegador no permite pantalla completa aquí.', 'aviso');
+      });
+    } else {
+      msg('En iPhone, añade la web a la pantalla de inicio para verla a pantalla completa.', 'aviso');
+    }
   }
 
   /* ---------- eventos ---------- */
@@ -532,13 +581,13 @@
   function enlazar() {
     el.abrirMenu.addEventListener('click', abrirMenu);
     el.cerrarMenu.addEventListener('click', cerrarMenu);
-    el.vistaBoton.addEventListener('click', () => fijarVista(estado.vista === 'plano' ? 'globo' : 'plano'));
+    el.pantalla.addEventListener('click', pantallaCompleta);
     el.zoomMas.addEventListener('click', () => zoom(1));
     el.zoomMenos.addEventListener('click', () => zoom(-1));
-    el.norte.addEventListener('click', norte);
+    el.norte.addEventListener('click', centrar);
+    el.reintentar.addEventListener('click', cargarMapa);
 
     document.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => fijarModo(b.dataset.modo)));
-    document.querySelectorAll('[data-base]').forEach((b) => b.addEventListener('click', () => fijarBase(b.dataset.base)));
 
     el.deshacer.addEventListener('click', () => {
       deshacer();
@@ -549,7 +598,6 @@
       nuevaPartida();
       cerrarMenu();
     });
-    el.pantalla.addEventListener('click', pantallaCompleta);
     el.resSiguiente.addEventListener('click', nuevaPartida);
     el.resCerrar.addEventListener('click', cerrarResultado);
 
@@ -585,88 +633,18 @@
     });
 
     window.addEventListener('resize', () => {
-      if (estado.globo) {
-        estado.globo.width(window.innerWidth).height(window.innerHeight);
-      }
       if (estado.mapa) estado.mapa.invalidateSize();
     });
   }
 
   /* ---------- arranque ---------- */
 
-  /* Los anillos que cruzan el meridiano 180 (Rusia, Fiyi…) se desenrollan
-     para que no dibujen una franja a lo ancho del mapa. */
-  function desenrollar(anillo) {
-    let previo = anillo[0][0];
-    return anillo.map(([x, y], i) => {
-      let lon = x;
-      if (i > 0) {
-        while (lon - previo > 180) lon -= 360;
-        while (lon - previo < -180) lon += 360;
-      }
-      previo = lon;
-      return [lon, y];
-    });
-  }
-
-  function desenrollarGeometria(geometria) {
-    if (geometria.type === 'Polygon') {
-      geometria.coordinates = geometria.coordinates.map(desenrollar);
-    } else if (geometria.type === 'MultiPolygon') {
-      geometria.coordinates = geometria.coordinates.map((poligono) => poligono.map(desenrollar));
-    }
-    return geometria;
-  }
-
-  async function cargarMundo() {
-    const respuesta = await fetch(URL_MUNDO);
-    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
-    const topo = await respuesta.json();
-    const paises = topojson.feature(topo, topo.objects.countries).features;
-    estado.features = paises
-      .filter((f) => String(f.id).padStart(3, '0') !== '010')
-      .map((f) => {
-        f.codigo = POR_NUMERICO.get(String(f.id).padStart(3, '0'));
-        f.geometry = desenrollarGeometria(f.geometry);
-        return f;
-      })
-      .filter((f) => f.codigo);
-  }
-
-  /* ---------- pantalla completa ---------- */
-
-  function pantallaCompleta() {
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-      return;
-    }
-    if (document.documentElement.requestFullscreen && document.fullscreenEnabled) {
-      document.documentElement.requestFullscreen().catch(() => {
-        msg('Tu navegador no permite pantalla completa aquí.', 'aviso');
-      });
-    } else {
-      msg('En iPhone, añade la web a la pantalla de inicio para verla a pantalla completa.', 'aviso');
-    }
-    cerrarMenu();
-  }
-
-  async function iniciar() {
-    estado.modo = leer(CLAVES.modo, 'facil');
-    estado.base = leer(CLAVES.base, 'relieve');
-    el.modoTexto.textContent = NOMBRE_MODO[estado.modo] || 'Fácil';
+  function iniciar() {
+    const modoGuardado = leer(CLAVES.modo, 'facil');
+    fijarModo(NOMBRE_CORTO[modoGuardado] ? modoGuardado : 'facil');
     enlazar();
     nuevaPartida();
-
-    try {
-      await cargarMundo();
-      iniciarMapa();
-      fijarModo(estado.modo);
-      if (leer(CLAVES.vista, 'plano') === 'globo') await fijarVista('globo');
-    } catch (e) {
-      msg('No se pudo cargar el mapa. Puedes seguir jugando con el buscador.', 'error');
-    } finally {
-      el.carga.hidden = true;
-    }
+    cargarMapa();
   }
 
   iniciar();
