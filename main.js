@@ -297,6 +297,7 @@
 
     const escala = L.control.scale({ metric: true, imperial: false, maxWidth: 110 }).addTo(mapa);
     el.escala.replaceChildren(escala.getContainer());
+    if (estado.par) encuadrar(estado.par.origen, estado.par.destino);
 
     fijarCapaBase();
   }
@@ -325,6 +326,23 @@
     if (!estado.mapa) return;
     if (sentido > 0) estado.mapa.zoomIn();
     else estado.mapa.zoomOut();
+  }
+
+  /* Encuadra el mapa para que se vean los dos países de la partida, sin tapar la tarjeta. */
+  function encuadrar(origen, destino) {
+    if (!estado.mapa || !estado.geo) return;
+    const limites = L.latLngBounds([]);
+    estado.geo.eachLayer((capa) => {
+      if (capa.codigo === origen || capa.codigo === destino) limites.extend(capa.getBounds());
+    });
+    if (!limites.isValid()) return;
+    estado.mapa.invalidateSize();
+    estado.mapa.fitBounds(limites, {
+      paddingTopLeft: [40, 250],
+      paddingBottomRight: [40, 110],
+      maxZoom: 6,
+      animate: false
+    });
   }
 
   function centrar() {
@@ -361,6 +379,8 @@
     }
     el.etapa.textContent = `Etapa ${etapa.numero} · ${etapa.nombre}`;
     estado.partida = new Juego.Partida(GRAFO, par.origen, par.destino);
+    estado.par = par;
+    encuadrar(par.origen, par.destino);
     el.resultado.classList.remove('abierto');
     el.resultado.hidden = true;
     el.buscador.value = '';

@@ -817,10 +817,12 @@ body.silueta #mapa {
 }
 
 /* ---------- mapa base oscuro (OpenStreetMap invertido) ---------- */
-/* Sin sombra de texto de Leaflet, que duplicaba la escala */
+/* Sin sombra de texto de Leaflet, que duplicaba la escala; la barra se ve en turquesa */
 .escala .leaflet-control-scale-line {
   text-shadow: none;
-  border: 0;
+  border: 2px solid var(--muted);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
 }
 
 /* ---------- aviso de carga del mapa (con botón de reintentar) ---------- */
