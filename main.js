@@ -15,9 +15,10 @@
     'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
     'https://unpkg.com/world-atlas@2/countries-110m.json'
   ];
+  /* OpenStreetMap con el color invertido en CSS (clase capa-oscura): no necesita clave. */
   const MAPA_OSCURO = {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-    opciones: { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    opciones: { maxZoom: 19, attribution: '© OpenStreetMap', className: 'capa-oscura' }
   };
   const CENTRO = [20, 10];
   const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking' };

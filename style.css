@@ -807,3 +807,14 @@ body.silueta #mapa {
     transform: translateY(110vh) rotate(540deg);
   }
 }
+
+/* ---------- mapa base oscuro (OpenStreetMap invertido) ---------- */
+.capa-oscura {
+  filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(0.95);
+}
+
+/* Sin sombra de texto de Leaflet, que duplicaba la escala */
+.escala .leaflet-control-scale-line {
+  text-shadow: none;
+  border: 0;
+}
