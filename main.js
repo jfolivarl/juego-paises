@@ -5,7 +5,8 @@
   /* Varias fuentes por si una CDN no responde en algún dispositivo o red. */
   const FUENTES_LEAFLET = [
     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js',
-    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'
   ];
   const FUENTES_TOPOJSON = [
     'https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js',
@@ -13,7 +14,8 @@
   ];
   const FUENTES_MUNDO = [
     'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
-    'https://unpkg.com/world-atlas@2/countries-110m.json'
+    'https://unpkg.com/world-atlas@2/countries-110m.json',
+    'https://raw.githubusercontent.com/topojson/world-atlas/master/countries-110m.json'
   ];
   /* OpenStreetMap con el color invertido en CSS (clase capa-oscura): no necesita clave. */
   const MAPA_OSCURO = {
@@ -44,6 +46,9 @@
     contador: $('contador'),
     mensaje: $('mensaje'),
     mapa: $('mapa'),
+    estadoMapa: $('estado-mapa'),
+    estadoMapaTexto: $('estado-mapa-texto'),
+    reintentarMapa: $('reintentar-mapa'),
     pantalla: $('pantalla'),
     zoomMas: $('zoom-mas'),
     zoomMenos: $('zoom-menos'),
@@ -53,7 +58,6 @@
     abrirMenu: $('abrir-menu'),
     cerrarMenu: $('cerrar-menu'),
     modoTexto: $('modo-texto'),
-    reintentar: $('reintentar'),
     deshacer: $('deshacer'),
     rendirse: $('rendirse'),
     nueva: $('nueva'),
@@ -207,20 +211,25 @@
       .filter((f) => f.codigo);
   }
 
-  async function cargarMapa() {
-    el.reintentar.hidden = true;
+  /* Intenta cargar el mapa; si falla, lo reintenta una vez y muestra un aviso con botón
+     en el propio mapa (así no se pierde entre los mensajes del juego). */
+  async function cargarMapa(intento = 1) {
+    el.estadoMapa.hidden = true;
     try {
       await primeroDisponible(FUENTES_LEAFLET, cargarScript);
       await primeroDisponible(FUENTES_TOPOJSON, cargarScript);
       const topo = await descargarMundo();
       estado.features = prepararPaises(topo);
-      iniciarMapa();
-      msg(estado.partida ? mensajeActual() : '');
-    } catch (e) {
-      msg('No se pudo cargar el mapa. Revisa la conexión y pulsa Reintentar en el menú.', 'error');
-      el.reintentar.hidden = false;
-    } finally {
+      if (!estado.mapa) iniciarMapa();
       el.carga.hidden = true;
+    } catch (e) {
+      if (intento < 2) {
+        setTimeout(() => cargarMapa(intento + 1), 1500);
+        return;
+      }
+      el.carga.hidden = true;
+      el.estadoMapaTexto.textContent = 'No se pudo cargar el mapa. Revisa la conexión.';
+      el.estadoMapa.hidden = false;
     }
   }
 
@@ -586,7 +595,7 @@
     el.zoomMas.addEventListener('click', () => zoom(1));
     el.zoomMenos.addEventListener('click', () => zoom(-1));
     el.norte.addEventListener('click', centrar);
-    el.reintentar.addEventListener('click', cargarMapa);
+    el.reintentarMapa.addEventListener('click', () => cargarMapa(1));
 
     document.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => fijarModo(b.dataset.modo)));
 
@@ -619,12 +628,14 @@
     });
     el.buscador.addEventListener('blur', () => setTimeout(cerrarSugerencias, 150));
 
-    el.sugerencias.addEventListener('mousedown', (e) => {
+    /* pointerdown elige al primer toque; mousedown evita que el campo pierda el foco. */
+    el.sugerencias.addEventListener('pointerdown', (e) => {
       const boton = e.target.closest('button[data-codigo]');
       if (!boton) return;
       e.preventDefault();
       elegir(boton.dataset.codigo);
     });
+    el.sugerencias.addEventListener('mousedown', (e) => e.preventDefault());
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {

@@ -82,6 +82,11 @@
     <div id="mapa" aria-label="Mapa"></div>
   </main>
 
+  <div id="estado-mapa" class="estado-mapa" role="alert" hidden>
+    <p id="estado-mapa-texto"></p>
+    <button id="reintentar-mapa" class="pill activo" type="button">Reintentar mapa</button>
+  </div>
+
   <div class="controles">
     <div class="zoom">
       <button id="pantalla" class="redondo" type="button" aria-label="Pantalla completa">
@@ -112,7 +117,6 @@
         <button class="pill" type="button" data-modo="dificil" aria-pressed="false">Solo silueta</button>
       </div>
       <p class="ayuda">Mapa base oscuro: se ven los países con su mapa de fondo. Solo silueta: países en azul oscuro, sin mapa de fondo.</p>
-      <button id="reintentar" class="pill" type="button" hidden>Reintentar cargar el mapa</button>
     </section>
 
     <section class="bloque">
