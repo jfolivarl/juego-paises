@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0f1e2d">
   <title>Conexión de países · Juego de geografía</title>
-  <meta name="description" content="Juego de geografía: encuentra la ruta terrestre más corta entre dos países iluminados, en mapa o en globo 3D.">
-  <meta name="claude:search" content="Juego de geografía en el que se iluminan dos países en un mapa o en un globo 3D de píxeles y hay que encontrar la ruta terrestre más corta entre ellos escribiendo país a país. Muestra la bandera del país en el cuadro de búsqueda. Incluye botón 2D/3D, relieve, OpenStreetMap, islas y resumen comparando la ruta con la óptima. Otros nombres: juego de fronteras, quiz de geografía, conexión de países.">
+  <meta name="description" content="Juego de geografía: encuentra la ruta terrestre más corta entre dos países iluminados.">
+  <meta name="claude:search" content="Juego de geografía en el que se iluminan dos países en un mapa oscuro o en silueta y hay que encontrar la ruta terrestre más corta entre ellos escribiendo país a país. Muestra la bandera del país en el cuadro de búsqueda. Incluye resumen comparando la ruta con la óptima, ranking local, confeti y pantalla completa. Otros nombres: juego de fronteras, quiz de geografía, conexión de países.">
   <link rel="canonical" href="https://jfolivarl.github.io/juego-paises/">
   <meta property="og:title" content="Conexión de países">
   <meta property="og:description" content="Encuentra la ruta terrestre más corta entre dos países.">
@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -80,7 +80,6 @@
 
   <main>
     <div id="mapa" aria-label="Mapa"></div>
-    <div id="globo" aria-label="Globo 3D" hidden></div>
   </main>
 
   <div class="controles">
@@ -88,12 +87,11 @@
       <button id="pantalla" class="redondo" type="button" aria-label="Pantalla completa">
         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-expandir"/></svg>
       </button>
-      <button id="vista-boton" class="redondo texto" type="button" aria-label="Cambiar entre mapa 2D y globo 3D">3D</button>
       <button id="zoom-mas" class="redondo" type="button" aria-label="Acercar">+</button>
       <button id="zoom-menos" class="redondo" type="button" aria-label="Alejar">−</button>
     </div>
     <div class="pie-mapa">
-      <button id="norte" class="norte" type="button" aria-label="Orientar al norte">
+      <button id="norte" class="norte" type="button" aria-label="Centrar el mapa">
         <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-norte"/></svg>
       </button>
       <div id="escala" class="escala"></div>
@@ -108,21 +106,13 @@
     </div>
 
     <section class="bloque">
-      <h2 class="titulo-seccion">Modo</h2>
+      <h2 class="titulo-seccion">Mapa</h2>
       <div class="pills">
-        <button class="pill" type="button" data-modo="facil" aria-pressed="true">Fácil</button>
-        <button class="pill" type="button" data-modo="medio" aria-pressed="false">Medio</button>
-        <button class="pill" type="button" data-modo="dificil" aria-pressed="false">Difícil</button>
+        <button class="pill" type="button" data-modo="facil" aria-pressed="true">Mapa base oscuro</button>
+        <button class="pill" type="button" data-modo="dificil" aria-pressed="false">Solo silueta</button>
       </div>
-      <p class="ayuda">Fácil: mapa con relieve o calles. Medio: países sin nombre. Difícil: solo se ven los países de tu ruta.</p>
-    </section>
-
-    <section id="bloque-base" class="bloque" hidden>
-      <h2 class="titulo-seccion">Mapa base</h2>
-      <div class="pills">
-        <button class="pill" type="button" data-base="relieve" aria-pressed="true">Relieve</button>
-        <button class="pill" type="button" data-base="osm" aria-pressed="false">OpenStreetMap</button>
-      </div>
+      <p class="ayuda">Mapa base oscuro: se ven los países con su mapa de fondo. Solo silueta: países en azul oscuro, sin mapa de fondo.</p>
+      <button id="reintentar" class="pill" type="button" hidden>Reintentar cargar el mapa</button>
     </section>
 
     <section class="bloque">
@@ -163,8 +153,6 @@
     </div>
   </section>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js" defer></script>
   <script src="countries.js" defer></script>
   <script src="grafo.js" defer></script>
   <script src="main.js" defer></script>
