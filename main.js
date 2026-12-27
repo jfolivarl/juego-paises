@@ -5,7 +5,8 @@
   /* Varias fuentes por si una CDN no responde en algún dispositivo o red. */
   const FUENTES_LEAFLET = [
     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js',
-    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'
   ];
   const FUENTES_TOPOJSON = [
     'https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js',
@@ -13,15 +14,23 @@
   ];
   const FUENTES_MUNDO = [
     'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
-    'https://unpkg.com/world-atlas@2/countries-110m.json'
+    'https://unpkg.com/world-atlas@2/countries-110m.json',
+    'https://raw.githubusercontent.com/topojson/world-atlas/master/countries-110m.json'
   ];
-  /* OpenStreetMap con el color invertido en CSS (clase capa-oscura): no necesita clave. */
+  /* Base gris oscura de Esri: sin nombres de lugares y sin clave. */
   const MAPA_OSCURO = {
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    opciones: { maxZoom: 19, attribution: '© OpenStreetMap', className: 'capa-oscura' }
+    url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    opciones: { maxZoom: 16, attribution: 'Tiles © Esri' }
   };
   const CENTRO = [20, 10];
-  const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking' };
+  const CLAVES = { modo: 'conexion-modo', ranking: 'conexion-ranking', victorias: 'conexion-victorias' };
+  /* Etapas: cada una dura tres rutas ganadas. Empieza por Europa y acaba con todo el mundo. */
+  const ETAPAS = [
+    { nombre: 'Europa', paises: () => REGIONES.europa, min: 2, max: 3 },
+    { nombre: 'América', paises: () => REGIONES.america, min: 2, max: 4 },
+    { nombre: 'Asia y África', paises: () => [...REGIONES.asia, ...REGIONES.africa], min: 2, max: 4 },
+    { nombre: 'Todo el mundo', paises: () => null, min: 3, max: 5 }
+  ];
   const NOMBRE_CORTO = { facil: 'Fácil', dificil: 'Difícil' };
   const COLOR = {
     origen: '#3cc0ca',
@@ -43,7 +52,11 @@
     puntos: $('puntos'),
     contador: $('contador'),
     mensaje: $('mensaje'),
+    etapa: $('etapa'),
     mapa: $('mapa'),
+    estadoMapa: $('estado-mapa'),
+    estadoMapaTexto: $('estado-mapa-texto'),
+    reintentarMapa: $('reintentar-mapa'),
     pantalla: $('pantalla'),
     zoomMas: $('zoom-mas'),
     zoomMenos: $('zoom-menos'),
@@ -53,7 +66,6 @@
     abrirMenu: $('abrir-menu'),
     cerrarMenu: $('cerrar-menu'),
     modoTexto: $('modo-texto'),
-    reintentar: $('reintentar'),
     deshacer: $('deshacer'),
     rendirse: $('rendirse'),
     nueva: $('nueva'),
@@ -207,20 +219,25 @@
       .filter((f) => f.codigo);
   }
 
-  async function cargarMapa() {
-    el.reintentar.hidden = true;
+  /* Intenta cargar el mapa; si falla, lo reintenta una vez y muestra un aviso con botón
+     en el propio mapa (así no se pierde entre los mensajes del juego). */
+  async function cargarMapa(intento = 1) {
+    el.estadoMapa.hidden = true;
     try {
       await primeroDisponible(FUENTES_LEAFLET, cargarScript);
       await primeroDisponible(FUENTES_TOPOJSON, cargarScript);
       const topo = await descargarMundo();
       estado.features = prepararPaises(topo);
-      iniciarMapa();
-      msg(estado.partida ? mensajeActual() : '');
-    } catch (e) {
-      msg('No se pudo cargar el mapa. Revisa la conexión y pulsa Reintentar en el menú.', 'error');
-      el.reintentar.hidden = false;
-    } finally {
+      if (!estado.mapa) iniciarMapa();
       el.carga.hidden = true;
+    } catch (e) {
+      if (intento < 2) {
+        setTimeout(() => cargarMapa(intento + 1), 1500);
+        return;
+      }
+      el.carga.hidden = true;
+      el.estadoMapaTexto.textContent = 'No se pudo cargar el mapa. Revisa la conexión.';
+      el.estadoMapa.hidden = false;
     }
   }
 
@@ -316,12 +333,33 @@
 
   /* ---------- partida ---------- */
 
+  function etapaActual() {
+    const victorias = Number(leer(CLAVES.victorias, '0')) || 0;
+    const indice = Math.min(ETAPAS.length - 1, Math.floor(victorias / 3));
+    return { ...ETAPAS[indice], numero: indice + 1 };
+  }
+
+  /* Un par de países dentro de la región de la etapa; si no hay, sin límite de región. */
+  function elegirParEnEtapa(etapa) {
+    const region = etapa.paises();
+    if (region) {
+      const conjunto = new Set(region);
+      const sub = new Map();
+      conjunto.forEach((c) => sub.set(c, new Set([...GRAFO.get(c)].filter((v) => conjunto.has(v)))));
+      const par = Juego.elegirPartida(sub, Math.random, etapa.min, etapa.max, null);
+      if (par) return par;
+    }
+    return Juego.elegirPartida(GRAFO, Math.random, etapa.min, etapa.max, null);
+  }
+
   function nuevaPartida() {
-    const par = Juego.elegirPartida(GRAFO, Math.random, 3, 6, null);
+    const etapa = etapaActual();
+    const par = elegirParEnEtapa(etapa);
     if (!par) {
       msg('No se pudo preparar una partida. Recarga la página.', 'error');
       return;
     }
+    el.etapa.textContent = `Etapa ${etapa.numero} · ${etapa.nombre}`;
     estado.partida = new Juego.Partida(GRAFO, par.origen, par.destino);
     el.resultado.classList.remove('abierto');
     el.resultado.hidden = true;
@@ -535,6 +573,7 @@
       el.resAhorro.textContent = '¡Has hecho la ruta óptima!';
     }
     if (ganada) {
+      guardar(CLAVES.victorias, String((Number(leer(CLAVES.victorias, '0')) || 0) + 1));
       guardarRanking(p);
       celebrar(p.ruta);
     }
@@ -586,7 +625,7 @@
     el.zoomMas.addEventListener('click', () => zoom(1));
     el.zoomMenos.addEventListener('click', () => zoom(-1));
     el.norte.addEventListener('click', centrar);
-    el.reintentar.addEventListener('click', cargarMapa);
+    el.reintentarMapa.addEventListener('click', () => cargarMapa(1));
 
     document.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => fijarModo(b.dataset.modo)));
 
@@ -619,12 +658,14 @@
     });
     el.buscador.addEventListener('blur', () => setTimeout(cerrarSugerencias, 150));
 
-    el.sugerencias.addEventListener('mousedown', (e) => {
+    /* pointerdown elige al primer toque; mousedown evita que el campo pierda el foco. */
+    el.sugerencias.addEventListener('pointerdown', (e) => {
       const boton = e.target.closest('button[data-codigo]');
       if (!boton) return;
       e.preventDefault();
       elegir(boton.dataset.codigo);
     });
+    el.sugerencias.addEventListener('mousedown', (e) => e.preventDefault());
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {

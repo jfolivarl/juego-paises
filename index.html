@@ -52,6 +52,7 @@
   </header>
 
   <section class="tarjeta" aria-label="Partida">
+    <p id="etapa" class="etapa"></p>
     <div class="ruta-resumen">
       <div class="lado">
         <span class="etiqueta">Estás en</span>
@@ -81,6 +82,11 @@
   <main>
     <div id="mapa" aria-label="Mapa"></div>
   </main>
+
+  <div id="estado-mapa" class="estado-mapa" role="alert" hidden>
+    <p id="estado-mapa-texto"></p>
+    <button id="reintentar-mapa" class="pill activo" type="button">Reintentar mapa</button>
+  </div>
 
   <div class="controles">
     <div class="zoom">
@@ -112,7 +118,6 @@
         <button class="pill" type="button" data-modo="dificil" aria-pressed="false">Solo silueta</button>
       </div>
       <p class="ayuda">Mapa base oscuro: se ven los países con su mapa de fondo. Solo silueta: países en azul oscuro, sin mapa de fondo.</p>
-      <button id="reintentar" class="pill" type="button" hidden>Reintentar cargar el mapa</button>
     </section>
 
     <section class="bloque">
@@ -155,6 +160,7 @@
 
   <script src="countries.js" defer></script>
   <script src="grafo.js" defer></script>
+  <script src="regiones.js" defer></script>
   <script src="main.js" defer></script>
 </body>
 </html>
